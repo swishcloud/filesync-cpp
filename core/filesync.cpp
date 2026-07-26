@@ -459,6 +459,29 @@ bool filesync::FileSync::clear_synced_files(const char *path)
 }
 bool filesync::FileSync::upload_file(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token)
 {
+	bool upload_ok = false;
+	filesync::ServerFile sf;
+	std::shared_ptr<WebAPI> api = std::make_shared<WebAPI>(cfg.server_ip, common::string_format("%d", cfg.server_port), token, "");
+	if (!api->get_file_info(md5, size, sf))
+	{
+		common::print_debug("Failed to get file info");
+		return false;
+	}
+	if (sf.is_completed)
+	{
+		common::print_info("file already exists in server");
+		return true;
+	}
+	else
+	{
+		std::shared_ptr<FS_CLIENT> client = get_FS_CLIENT(sf.ip, sf.port);
+		std::shared_ptr<FileUploader2> uploader = std::make_shared<FileUploader2>(client);
+		upload_ok = uploader->upload_file(sf, fs, md5, size, token);
+	}
+	return upload_ok;
+}
+bool filesync::FileSync::upload_file2(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token)
+{
 	XTCP::message reply;
 	std::promise<common::error> promise;
 	common::error err;
@@ -1135,6 +1158,20 @@ std::string filesync::FileSync::get_token(std::string account)
 	return std::string();
 
 #endif
+}
+std::shared_ptr<FS_CLIENT> filesync::FileSync::get_FS_CLIENT(const std::string &serverIP, const int &serverPort)
+{
+	if (fs_client)
+	{
+		return fs_client;
+	}
+	fs_client = std::make_shared<FS_CLIENT>(serverIP, serverPort, getServerId());
+	if (!fs_client->login())
+	{
+		std::cout << "login failed" << std::endl;
+		fs_client.reset();
+	}
+	return fs_client;
 }
 filesync::File filesync::FileSync::local_file(std::string full_path, bool is_directory)
 {

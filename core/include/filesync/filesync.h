@@ -233,6 +233,7 @@ private:
 	void on_file_downloaded(PATH full_path, std::string md5);
 	void on_file_uploaded(PATH full_path, std::string md5);
 	ILogger *logger;
+	std::shared_ptr<FS_CLIENT> fs_client;
 
 public:
 	static void monitor_cb(common::monitor::change *c, void *obj);
@@ -247,6 +248,7 @@ public:
 	~FileSync();
 	FSConnectResult connect(std::string serverip, std::string port);
 	bool upload_file(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token);
+	bool upload_file2(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token);
 	common::error download_file(std::string server_path, std::string commit_id, std::string save_path);
 	std::vector<File> get_server_files(std::string path, std::string commit_id, std::string max_commit_id, bool *ok);
 	std::string get_server_files(std::string path, std::string commit_id, std::string max_commit_id, std::function<void(ServerFile &file)> callback);
@@ -269,6 +271,7 @@ public:
 	void destroy_tcp_client();
 	bool monitor_path(PATH path);
 	std::string get_token(std::string account);
+	std::shared_ptr<FS_CLIENT> get_FS_CLIENT(const std::string &serverIP, const int &serverPort);
 };
 inline int FS_CLIENT::Upload(std::shared_ptr<std::istream> fs, const filesync::ServerFile &sf, const char *md5, size_t size, std::string _token)
 {
