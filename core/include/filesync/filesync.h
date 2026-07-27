@@ -119,6 +119,8 @@ public:
 	int Upload(std::shared_ptr<std::istream> fs, const filesync::ServerFile &sf, const char *md5, size_t size, std::string _token);
 	int DownloadFile(std::string server_path, std::string commit_id, std::string save_path, std::string token, FileReceiver::ReceiveCallback receiveCB)
 	{
+		downloadId.clear();
+		downloadSha256.clear();
 		client.setHeartbeatTimeout(120);
 		// send a MT_PrepareFile msg to get ready for downloading file, the server will response with a MT_RecordFile msg containing a downloading id when the file is ready
 		const std::string targetId = serverId;										 // 16bytes
@@ -250,6 +252,7 @@ public:
 	bool upload_file(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token);
 	bool upload_file2(std::shared_ptr<std::istream> fs, const char *md5, long size, std::string token);
 	common::error download_file(std::string server_path, std::string commit_id, std::string save_path);
+	common::error download_file2(std::string server_path, std::string commit_id, std::string save_path);
 	std::vector<File> get_server_files(std::string path, std::string commit_id, std::string max_commit_id, bool *ok);
 	std::string get_server_files(std::string path, std::string commit_id, std::string max_commit_id, std::function<void(ServerFile &file)> callback);
 	bool get_all_server_files(int times);

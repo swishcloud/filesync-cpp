@@ -634,6 +634,36 @@ bool filesync::FileSync::monitor_path(PATH path)
 }
 common::error filesync::FileSync::download_file(std::string server_path, std::string commit_id, std::string save_path)
 {
+	std::string token = getToken(account, cfg.debug_mode);
+	std::unique_ptr<IWebAPI> api = std::make_unique<WebAPI>(cfg.server_ip, common::string_format("%d", cfg.server_port), token, "");
+	filesync::ServerFile sf;
+	int res = api->get_file(server_path, commit_id, sf);
+	if (!res)
+	{
+		return "Failed to get file info";
+	}
+	if (!sf.is_completed)
+	{
+		return "the file doesn't exist in server";
+	}
+	std::shared_ptr<FS_CLIENT> client = get_FS_CLIENT(sf.ip, sf.port);
+	size_t written = 0;
+	auto receiveCB = [&](int size)
+	{
+		written += size;
+		std::cout << written << "/" << sf.size << " " << (written * 10000 / sf.size) / (double)100 << "%" << std::endl;
+	};
+	std::unique_ptr<IFileDownloader> downloader = std::make_unique<FileDownloader2>(client, receiveCB);
+	int success = downloader->download_file(server_path, commit_id, save_path, token);
+	std::cout << "DOWNLOAD " << (success ? "succeeded" : "failed") << std::endl;
+	if (success)
+	{
+		return NULL;
+	}
+	return "FAILED";
+}
+common::error filesync::FileSync::download_file2(std::string server_path, std::string commit_id, std::string save_path)
+{
 	tcp_client *tcp_client = this->get_tcp_client();
 	std::string url_path = common::string_format("/api/file?path=%s&commit_id=%s", common::url_encode(server_path.c_str()).c_str(), commit_id.c_str());
 	common::http_client c{this->cfg.server_ip.c_str(), common::string_format("%d", this->cfg.server_port).c_str(), url_path.c_str(), get_token(account)};
