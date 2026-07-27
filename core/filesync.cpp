@@ -654,13 +654,30 @@ common::error filesync::FileSync::download_file(std::string server_path, std::st
 		std::cout << written << "/" << sf.size << " " << (written * 10000 / sf.size) / (double)100 << "%" << std::endl;
 	};
 	std::unique_ptr<IFileDownloader> downloader = std::make_unique<FileDownloader2>(client, receiveCB);
-	int success = downloader->download_file(server_path, commit_id, save_path, token);
-	std::cout << "DOWNLOAD " << (success ? "succeeded" : "failed") << std::endl;
-	if (success)
+	std::error_code ec;
+	std::string tmp_dir = this->conf.get_tmp_dir(ec);
+	if (ec)
 	{
-		return NULL;
+		return ec.message();
 	}
-	return "FAILED";
+	std::string tmp_path = (std::filesystem::path(tmp_dir) / trim_trailing_space(sf.md5)).string();
+	int success = downloader->download_file(server_path, commit_id, tmp_path, token);
+	std::cout << "DOWNLOAD " << (success ? "succeeded" : "failed") << std::endl;
+	if (!success)
+	{
+		return "FAILED";
+	}
+	try
+	{
+		common::makedir(filesync::get_parent_dir(save_path.c_str()));
+		common::movebycmd(tmp_path, save_path);
+	}
+	catch (std::filesystem::filesystem_error &e)
+	{
+		return common::string_format("failed to rename the file with error:%s", e.what());
+	}
+	this->on_file_downloaded(save_path, sf.md5);
+	return NULL;
 }
 common::error filesync::FileSync::download_file2(std::string server_path, std::string commit_id, std::string save_path)
 {
