@@ -408,17 +408,20 @@ int filesync::run(int argc, const char *argv[])
     CLI::App app("filesync tool");
     std::string listen_port, files_path;
     int thread_count;
+    int heartbeat_timeout;
 
     auto listen = app.add_subcommand("listen", "listen as a server node");
     listen->add_option("--listen_port", listen_port, "the tcp listen port")->required();
     listen->add_option("--thread_count", thread_count, "the thread count to handle multiple clients simultaneously")->default_val(2);
-    listen->callback([&listen_port, &files_path, &thread_count]()
+    listen->add_option("--heartbeat_timeout", heartbeat_timeout, "the heartbeat timeout")->default_val(30);
+    listen->callback([&listen_port, &files_path, &thread_count, &heartbeat_timeout]()
                      { 
     int port = std::stoi(listen_port);
     filesync::SERVER server(port, thread_count);
     filesync::CLIENT client("127.0.0.1", port, server);
     ServerMonitor sm(server,client);
     sm.Monitor();
+    client.client.setHeartbeatTimeout(heartbeat_timeout);
     client.connect();
     server.listen(); });
 
