@@ -404,3 +404,33 @@ int filesync::CLIENT::GetPrivateKeyCB(const char *id, RawKey32::Bytes &key)
     }
     return 1;
 }
+filesync::ServerMonitor::~ServerMonitor()
+{
+    if (th.joinable())
+        th.join();
+}
+void filesync::ServerMonitor::Monitor()
+{
+    th = std::thread(monitor, std::ref(*this));
+}
+void filesync::ServerMonitor::monitor(ServerMonitor &sm)
+{
+    while (1)
+    {
+        std::this_thread::sleep_for(std::chrono::seconds(20));
+        // print the number of client, the number of FileDownloadTask, the number of the server's FileUploader
+        int n_client = 0, n_task = 0, n_uploader = 0;
+        n_client = sm.server.server.clients.size();
+        n_task = sm.client.client.fileDownloadTasksCount;
+        for (auto &i : sm.server.server.clients)
+        {
+            n_uploader += i->fileUploadCount;
+        }
+
+        std::string str = common::string_format("client count: %d, FileDownloadTask count: %d, FileUploader count: %d", n_client, n_task, n_uploader);
+        std::cout << str << std::endl;
+    }
+}
+filesync::ServerMonitor::ServerMonitor(const SERVER &server, const CLIENT &client) : server(server), client(client)
+{
+}

@@ -417,6 +417,8 @@ int filesync::run(int argc, const char *argv[])
     int port = std::stoi(listen_port);
     filesync::SERVER server(port, thread_count);
     filesync::CLIENT client("127.0.0.1", port, server);
+    ServerMonitor sm(server,client);
+    sm.Monitor();
     client.connect();
     server.listen(); });
 

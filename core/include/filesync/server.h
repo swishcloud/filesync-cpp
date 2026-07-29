@@ -75,12 +75,12 @@ namespace filesync
     class SERVER
     {
     private:
-        SERVER_NS::SERVER server;
         static int GetPublicKeyCB(const char *id, RawKey32::Bytes &key);
         std::mutex downloadingFilesMutex;
         std::queue<std::pair<std::string, filesync::ServerFile>> downloadingFiles;
 
     public:
+        SERVER_NS::SERVER server;
         SERVER(const int &port, const int &thread_count);
         void listen();
         std::string addDownloadingFile(const filesync::ServerFile &sf)
@@ -117,14 +117,27 @@ namespace filesync
         ~CLIENT();
         CLIENT(const std::string &server_host, const int &server_port, SERVER &server);
         void connect();
+        ::CLIENT client;
 
     private:
-        ::CLIENT client;
         bool canConnect = true;
         std::thread th;
         SERVER &server;
 
         static int GetPrivateKeyCB(const char *id, RawKey32::Bytes &key);
+    };
+    class ServerMonitor
+    {
+    private:
+        const SERVER &server;
+        const CLIENT &client;
+        std::thread th;
+        static void monitor(ServerMonitor &sm);
+
+    public:
+        ServerMonitor(const SERVER &server, const CLIENT &client);
+        ~ServerMonitor();
+        void Monitor();
     };
 } // namespace filesync
 #endif
