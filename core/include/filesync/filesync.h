@@ -98,7 +98,7 @@ public:
 	std::string downloadId;
 	std::string downloadSha256;
 	std::condition_variable download_id_cv;
-	FS_CLIENT(const std::string &serverIP, const int &serverPort, const std::string &serverId) : client(serverIP, serverPort), serverId(serverId)
+	FS_CLIENT(const std::string &serverIP, const int &serverPort, const std::string &serverId) : client(serverIP, serverPort, filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO), serverId(serverId)
 	{
 		delete client.sha256Generator;
 		client.sha256Generator = new filesync::SHA256Generator();

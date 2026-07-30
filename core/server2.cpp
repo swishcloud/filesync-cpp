@@ -7,7 +7,7 @@
 #define TEMP_FILE_PATH "/var/FILESYNC/TEMP/"
 #define SERVER_ED25519_PUB_KEY_ID "dc4f6be469a84b5c9a9276acaf99ca24"
 #define DOWNLOAD_NON_FULL_FILE true
-filesync::SERVER::SERVER(const int &port, const int &thread_count) : server(port, thread_count)
+filesync::SERVER::SERVER(const int &port, const int &thread_count) : server(port, thread_count, filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO)
 {
     server.getPublicKeyCB = GetPublicKeyCB;
 }
@@ -315,7 +315,7 @@ public:
         return path;
     }
 };
-filesync::CLIENT::CLIENT(const std::string &server_host, const int &server_port, filesync::SERVER &server) : client(server_host, server_port), server(server)
+filesync::CLIENT::CLIENT(const std::string &server_host, const int &server_port, filesync::SERVER &server) : client(server_host, server_port, filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO), server(server)
 {
     delete client.sha256Generator;
     client.sha256Generator = new filesync::SHA256Generator();

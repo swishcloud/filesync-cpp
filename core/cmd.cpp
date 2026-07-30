@@ -410,6 +410,8 @@ int filesync::run(int argc, const char *argv[])
     int thread_count;
     int heartbeat_timeout;
 
+    app.add_option("-v,--verbose", filesync::verbose, "enable verbose output");
+
     auto listen = app.add_subcommand("listen", "listen as a server node");
     listen->add_option("--listen_port", listen_port, "the tcp listen port")->required();
     listen->add_option("--thread_count", thread_count, "the thread count to handle multiple clients simultaneously")->default_val(2);

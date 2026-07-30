@@ -14,6 +14,7 @@
 using namespace nlohmann;
 namespace filesync
 {
+    inline int verbose;
     enum class FileStatus
     {
         None = 0X00,
