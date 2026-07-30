@@ -61,6 +61,7 @@ namespace filesync
 	int run(int argc, const char *argv[]);
 	// Overload operator<<
 	std::ostream &operator<<(std::ostream &os, const ServerFile &file);
+	class FileUploader;
 
 } // namespace filesync
 class FS_CLIENT
@@ -299,10 +300,9 @@ inline int FS_CLIENT::Upload(std::shared_ptr<std::istream> fs, const filesync::S
 		sha256Bytes[i] = std::stoi(tmp.c_str() + i * 2, NULL, 16);
 	}
 
-	client.getUploadStreamCB = [&](const std::string &path, std::istream **is, std::string &_sha256,
-								   size_t &_size)
+	client.getUploadStreamCB = [&](const std::string &path, std::shared_ptr<std::istream> &is, std::string &_sha256, size_t &_size)
 	{
-		*is = fs.get();
+		is = fs;
 		_sha256 = sha256;
 		_size = size;
 	};
@@ -401,7 +401,7 @@ public:
 	virtual ~IFileUploader() = default;
 	virtual bool upload_file(const filesync::ServerFile &sf, std::shared_ptr<std::istream> fs, const char *const md5, const size_t &size, const std::string &token) = 0;
 };
-class FileUploader : public IFileUploader
+class filesync::FileUploader : public IFileUploader
 {
 public:
 	const std::string server_ip;
