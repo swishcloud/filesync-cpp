@@ -57,6 +57,7 @@ void filesync::SERVER::listen()
     }
 
     // listen on socket and handle messages in callback
+    server.clearAllCacheFiles();
     server.listen();
 }
 filesync::CLIENT::~CLIENT()
