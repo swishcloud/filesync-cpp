@@ -72,6 +72,11 @@ public:
     virtual void updateServerFileId(const std::string &id, const std::string serverFileId) = 0;
     virtual void updateLocalPath(const std::string &id, const std::string localPath) = 0;
     virtual void markDirty(const std::string &id) = 0;
+
+    // For a file, checks the file itself. For a directory, checks the
+    // directory and all descendants. "root" (or an empty id) checks all items.
+    virtual bool isDirty(const std::string &id) = 0;
+
     // Return all items that need to be pushed to server
     virtual std::vector<FileItem> listDirtyItems() = 0;
 
@@ -658,6 +663,61 @@ private:
 
         stepMustDone(stmt.get(), "markDirty");
         ensureChanged("markDirty");
+    }
+
+    bool isDirty(const std::string &id) override
+    {
+        if (isRoot(id))
+        {
+            const char *sql =
+                "SELECT EXISTS("
+                "    SELECT 1 FROM items WHERE dirty = 1"
+                ");";
+
+            Stmt stmt(db_, sql);
+            const int rc = sqlite3_step(stmt.get());
+            if (rc != SQLITE_ROW)
+            {
+                throw std::runtime_error(
+                    std::string("isDirty(root): sqlite3_step failed: ") +
+                    sqlite3_errmsg(db_));
+            }
+            return sqlite3_column_int(stmt.get(), 0) != 0;
+        }
+
+        const char *sql =
+            "WITH RECURSIVE tree(id) AS ("
+            "    SELECT id FROM items WHERE id = ?1 "
+            "    UNION "
+            "    SELECT i.id "
+            "    FROM items i "
+            "    JOIN tree t ON i.parent_id = t.id"
+            ") "
+            "SELECT "
+            "    EXISTS(SELECT 1 FROM items WHERE id = ?1), "
+            "    EXISTS("
+            "        SELECT 1 "
+            "        FROM items "
+            "        WHERE dirty = 1 "
+            "          AND id IN (SELECT id FROM tree)"
+            "    );";
+
+        Stmt stmt(db_, sql);
+        bindText(stmt.get(), 1, id);
+
+        const int rc = sqlite3_step(stmt.get());
+        if (rc != SQLITE_ROW)
+        {
+            throw std::runtime_error(
+                std::string("isDirty: sqlite3_step failed: ") +
+                sqlite3_errmsg(db_));
+        }
+
+        const bool found = sqlite3_column_int(stmt.get(), 0) != 0;
+        if (!found)
+            throw std::runtime_error("isDirty: id not found");
+
+        return sqlite3_column_int(stmt.get(), 1) != 0;
     }
     std::optional<std::string>
     getLocalIdByServerId(const std::string &serverFileId) override
