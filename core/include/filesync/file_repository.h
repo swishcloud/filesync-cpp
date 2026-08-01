@@ -358,25 +358,25 @@ public:
             return;
         }
 
-        // Directory: tombstone folder + all descendants
-        const char *sql =
-            "WITH RECURSIVE tree(id) AS ("
-            "    SELECT id FROM items WHERE id = ?1 "
-            "    UNION ALL "
-            "    SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id "
-            ") "
-            "UPDATE items "
-            "SET deleted = 1, "
-            "    deleted_at_ms = (unixepoch() * 1000), "
-            "    dirty = 1, "
-            "    updated_at_ms = (unixepoch() * 1000) "
-            "WHERE id IN (SELECT id FROM tree);";
+        // // Directory: tombstone folder + all descendants
+        // const char *sql =
+        //     "WITH RECURSIVE tree(id) AS ("
+        //     "    SELECT id FROM items WHERE id = ?1 "
+        //     "    UNION ALL "
+        //     "    SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id "
+        //     ") "
+        //     "UPDATE items "
+        //     "SET deleted = 1, "
+        //     "    deleted_at_ms = (unixepoch() * 1000), "
+        //     "    dirty = 1, "
+        //     "    updated_at_ms = (unixepoch() * 1000) "
+        //     "WHERE id IN (SELECT id FROM tree);";
 
-        Stmt stmt(db_, sql);
-        bindText(stmt.get(), 1, id);
+        // Stmt stmt(db_, sql);
+        // bindText(stmt.get(), 1, id);
 
-        stepMustDone(stmt.get(), "remove(dir cascade)");
-        ensureChanged("remove(dir cascade)");
+        // stepMustDone(stmt.get(), "remove(dir cascade)");
+        // ensureChanged("remove(dir cascade)");
     }
 
     void updateServerFileId(const std::string &id, const std::string serverFileId) override
