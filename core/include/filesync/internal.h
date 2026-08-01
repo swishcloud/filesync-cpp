@@ -131,5 +131,16 @@ namespace filesync
         result.erase(std::remove(result.begin(), result.end(), '-'), result.end());
         return result;
     };
+    inline std::string get_save_path(
+        const std::string &filename,
+        const std::string &save_path)
+    {
+        if (std::filesystem::is_directory(save_path))
+        {
+            return save_path / std::filesystem::path(filename).filename();
+        }
+
+        return save_path;
+    }
 } // namespace filesync
 #endif

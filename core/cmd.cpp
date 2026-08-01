@@ -461,6 +461,7 @@ void DownloadCMD::reg(CLI::App *parent)
 }
 void DownloadCMD::shared_callback()
 {
+    save_path = filesync::get_save_path(path, save_path);
     filesync::CONFIG cfg;
     auto err = cfg.load();
     if (err)
@@ -508,6 +509,7 @@ void DownloadCMD::shared_callback()
 }
 void DownloadCMD::callback()
 {
+    save_path = filesync::get_save_path(path, save_path);
     if (!(account.empty() ^ token.empty()))
     {
         common::print_info("Either the 'account' parameter or the 'token' parameter must be specified, and only one of them can be specified.");
