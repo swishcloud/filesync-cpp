@@ -344,7 +344,7 @@ public:
     {
         const bool dir = isDirById(id);
 
-        if (!dir)
+        if (1)
         {
             // File: tombstone only itself
             const char *sql =
