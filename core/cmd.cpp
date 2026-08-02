@@ -268,7 +268,8 @@ void begin_upload(filesync::CMD_UPLOAD_OPTION opt)
         action->location = common::strcpy(opt.location.string().c_str());
         action->md5 = common::strcpy(opt.md5.c_str());
         action->name = common::strcpy(opt.filename.c_str());
-        committer = new filesync::ChangeCommitter(cfg.server_ip, cfg.server_port);
+        std::unique_ptr<ILogger> logger = std::make_unique<Logger>("filesync", filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO);
+        committer = new filesync::ChangeCommitter(cfg.server_ip, cfg.server_port, *logger);
         committer->add_action(filesync::PATH(opt.location.string()), action);
         std::string commit_id;
         if (committer->commit(opt.token, commit_id))

@@ -1,7 +1,7 @@
 #include "filesync/change_committer.h"
 #include <filesync/filesync.h>
 #include <http.h>
-filesync::ChangeCommitter::ChangeCommitter(const std::string &server_ip, const int &port) : server_ip(server_ip), port(port)
+filesync::ChangeCommitter::ChangeCommitter(const std::string &server_ip, const int &port, ILogger &logger) : server_ip(server_ip), port(port), logger(logger)
 {
 	// filesync::PathNode root;
 	std::unique_ptr<PathNode> root{new filesync::PathNode{}};
@@ -15,6 +15,9 @@ filesync::ChangeCommitter::~ChangeCommitter()
 }
 int filesync::ChangeCommitter::add_action(PATH path, action_base *action)
 {
+	std::stringstream ss;
+	ss << *action;
+	logger.debug(common::string_format("add action-> %s", ss.str().c_str()).c_str());
 	const int MAX_ACTION_LIMIT = 50;
 
 	if (this->actionTreeRoot->Size() == MAX_ACTION_LIMIT)
@@ -110,6 +113,7 @@ bool filesync::ChangeCommitter::commit(std::string token, std::string &commit_id
 		{
 			commit_id = j["data"].get<std::string>();
 			ok = true;
+			logger.debug(common::string_format("success, commit id: %s", commit_id.c_str()).c_str());
 		}
 	}
 	else

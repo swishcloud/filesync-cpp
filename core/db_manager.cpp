@@ -446,6 +446,10 @@ json filesync::create_file_action::to_json()
 	return j;
 }
 
+std::string filesync::create_file_action::to_str()
+{
+	return common::string_format("name:%s md5:%s location:%s hidden:%d", name, md5, location, is_hidden).c_str();
+}
 json filesync::create_directory_action::to_json()
 {
 	json j;
@@ -453,6 +457,11 @@ json filesync::create_directory_action::to_json()
 	j["isHidden"] = this->is_hidden;
 	return j;
 }
+std::string filesync::create_directory_action::to_str()
+{
+	return common::string_format("path:%s hidden:%d", path, is_hidden).c_str();
+}
+
 filesync::create_file_action::create_file_action()
 {
 	this->type = 1;
@@ -527,6 +536,10 @@ json filesync::delete_by_path_action::to_json()
 	j["file_type"] = this->file_type;
 	return j;
 }
+std::string filesync::delete_by_path_action::to_str()
+{
+	return common::string_format("path:%s commit_id:%s file_type:%d", path, commit_id, file_type).c_str();
+}
 
 filesync::move_action::move_action() : id(NULL), destinationPath(NULL), newName(NULL)
 {
@@ -563,6 +576,10 @@ json filesync::move_action::to_json()
 	j["newName"] = this->newName;
 	return j;
 }
+std::string filesync::move_action::to_str()
+{
+	return common::string_format("id:%s destinationPath:%s newName:%d", id, destinationPath, newName).c_str();
+}
 
 json filesync::rename_action::to_json()
 {
@@ -570,4 +587,8 @@ json filesync::rename_action::to_json()
 	j["id"] = this->id;
 	j["newName"] = this->newName;
 	return j;
+}
+std::string filesync::rename_action::to_str()
+{
+	return common::string_format("id:%s newName:%d", id, newName).c_str();
 }

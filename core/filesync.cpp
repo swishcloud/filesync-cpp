@@ -1095,7 +1095,7 @@ filesync::FileSync::FileSync(char *server_location, CONFIG cfg)
 	this->server_location = server_location;
 	this->logger = new Logger("filesync", filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO);
 	this->db = new filesync::db_manager{this->logger};
-	this->committer = new ChangeCommitter(cfg.server_ip, cfg.server_port);
+	this->committer = new ChangeCommitter(cfg.server_ip, cfg.server_port, *logger);
 	this->monitor = NULL;
 	this->_tcp_client = NULL;
 	this->corret_path_sepatator(this->server_location);

@@ -18,7 +18,14 @@ namespace filesync
         virtual ~action_base() = default;
         int type;
         virtual json to_json() = 0;
+        virtual std::string to_str() = 0;
     };
+    inline std::iostream &operator<<(std::iostream &s, action_base &action)
+    {
+        std::string str = action.to_str();
+        s << str;
+        return s;
+    }
     struct create_file_action : action_base
     {
         char *name;
@@ -32,6 +39,7 @@ namespace filesync
         ~create_file_action();
 
         json to_json() override;
+        std::string to_str() override;
     };
     struct create_directory_action : action_base
     {
@@ -43,6 +51,7 @@ namespace filesync
         // create_directory_action(create_directory_action &&action);
         ~create_directory_action();
         json to_json() override;
+        std::string to_str() override;
     };
     struct delete_by_path_action : action_base
     {
@@ -55,6 +64,7 @@ namespace filesync
         // delete_by_path_action(delete_by_path_action &&action);
         ~delete_by_path_action();
         json to_json() override;
+        std::string to_str() override;
     };
     struct move_action : action_base
     {
@@ -66,6 +76,7 @@ namespace filesync
         move_action();
         ~move_action();
         json to_json() override;
+        std::string to_str() override;
     };
     struct rename_action : action_base
     {
@@ -76,6 +87,7 @@ namespace filesync
         rename_action();
         ~rename_action();
         json to_json() override;
+        std::string to_str() override;
     };
 } // namespace filesync
 class filesync::db_manager

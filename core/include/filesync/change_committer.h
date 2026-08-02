@@ -49,9 +49,10 @@ namespace filesync
 		// FileSync &fs;
 		const std::string server_ip;
 		const int port;
+		ILogger &logger;
 
 	public:
-		ChangeCommitter(const std::string &server_ip, const int &port);
+		ChangeCommitter(const std::string &server_ip, const int &port, ILogger &logger);
 		~ChangeCommitter();
 		int add_action(PATH path, action_base *action);
 		void clear();
