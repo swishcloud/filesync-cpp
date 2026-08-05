@@ -22,7 +22,7 @@ namespace filesync
     };
     inline std::iostream &operator<<(std::iostream &s, action_base &action)
     {
-        std::string str = action.to_str();
+        std::string str = action.to_str().c_str();
         s << str;
         return s;
     }

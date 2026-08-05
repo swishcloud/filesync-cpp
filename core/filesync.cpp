@@ -1046,7 +1046,7 @@ start:
 	std::string url_path = common::string_format("/api/commit/changes?commit_id=%s", this->conf.commit_id.c_str());
 	common::http_client c{this->cfg.server_ip.c_str(), common::string_format("%d", this->cfg.server_port).c_str(), url_path.c_str(), get_token(account)};
 	c.GET();
-	if (c.error)
+	if (c.error || c.resp_status != 200)
 	{
 		print_info("http get failed");
 		std::this_thread::sleep_for(std::chrono::milliseconds(5000));
