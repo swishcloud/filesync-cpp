@@ -18,3 +18,17 @@ if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
 add_subdirectory ("test")
 add_subdirectory ("filesync")
 endif()
+
+# Header-only sync_engine library
+add_library(sync_engine INTERFACE)
+target_include_directories(sync_engine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(sync_engine INTERFACE cxx_std_17)
+
+if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
+    add_executable(sync_engine_tests tests/DirectoryCommandsTest.cpp)
+    target_link_libraries(sync_engine_tests PRIVATE sync_engine)
+    target_include_directories(sync_engine_tests PRIVATE $ENV{BOOST_ROOT}/macosx-x86_64/include)
+
+    enable_testing()
+    add_test(NAME DirectoryCommandsTest COMMAND sync_engine_tests --log_level=test_suite)
+endif()

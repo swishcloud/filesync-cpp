@@ -1,6 +1,7 @@
 #include "filesync/filesync.h"
 #include "filesync/CLI11.hpp"
 #include "filesync/cmd.h"
+#include "cmd/DirectoryCommandsAdapter.hpp"
 int exit_code = -1;
 void begin_export(filesync::PATH path, std::string commit_id, std::string max_commit_id, filesync::PATH destination_folder, std::string account)
 {
@@ -39,7 +40,7 @@ void begin_export(filesync::PATH path, std::string commit_id, std::string max_co
     export_directory_path = (std::filesystem::path{export_directory_path} / common::get_file_name(first_server_path)).string();
     common::makedir(export_directory_path);
     std::vector<std::string> failed_paths;
-    auto error = filesync->get_server_files(path.string(), commit_id, max_commit_id, [&failed_paths, first_server_path, export_directory_path, filesync](filesync::ServerFile &file)
+    auto error = filesync->get_server_files(cfg,account,path.string(), commit_id, max_commit_id, [&failed_paths, first_server_path, export_directory_path, filesync](filesync::ServerFile &file)
                                             {
                                                 auto relative_path = common::get_relative_path(first_server_path, file.path);
                                                 auto exported_path = (std::filesystem::path{export_directory_path} / relative_path).string();
@@ -232,7 +233,7 @@ void begin_upload(filesync::CMD_UPLOAD_OPTION opt)
 
         goto exit;
     }
-    opt.token = opt.token.empty() ? getToken(opt.account, cfg.debug_mode) : opt.token;
+    opt.token = opt.token.empty() ? filesync::FileSync::getToken(opt.account, cfg.debug_mode) : opt.token;
     std::cout << cfg.server_ip << " " << cfg.server_port << std::endl;
 
     api = new WebAPI(cfg.server_ip, common::string_format("%d", cfg.server_port), opt.token, maxid);
@@ -435,6 +436,8 @@ int filesync::run(int argc, const char *argv[])
     cmds.push_back(std::unique_ptr<CMDBase>{new LoginCMD()});
     cmds.push_back(std::unique_ptr<CMDBase>{new SyncCMD()});
     cmds.push_back(std::unique_ptr<CMDBase>{new DownloadCMD()});
+    cmds.push_back(std::unique_ptr<CMDBase>{new RevertCMD()});
+    cmds.push_back(std::unique_ptr<CMDBase>{new SyncDirCMD()});
     for (auto &cmd : cmds)
     {
         cmd->reg(&app);
@@ -523,7 +526,7 @@ void DownloadCMD::callback()
         filesync::print_info(err.message());
         return;
     }
-    token = token.empty() ? getToken(account, cfg.debug_mode) : token;
+    token = token.empty() ? filesync::FileSync::getToken(account, cfg.debug_mode) : token;
     std::cout << cfg.server_ip << " " << cfg.server_port << std::endl;
     IWebAPI *api = new WebAPI(cfg.server_ip, common::string_format("%d", cfg.server_port), token, "");
     filesync::ServerFile sf;
@@ -561,4 +564,156 @@ void DownloadCMD::callback()
         exit_code = 0;
     }
     delete downloader;
+}
+
+namespace
+{
+    struct PlanTreeNode
+    {
+        std::map<std::string, PlanTreeNode> children;
+        std::string action;
+    };
+
+    void insert_plan_path(PlanTreeNode& root, const std::string& path, const std::string& action)
+    {
+        PlanTreeNode* cur = &root;
+        size_t start = 0;
+        while (start < path.size())
+        {
+            size_t slash = path.find('/', start);
+            std::string part = (slash == std::string::npos)
+                ? path.substr(start)
+                : path.substr(start, slash - start);
+            if (!part.empty())
+            {
+                cur = &cur->children[part];
+            }
+            if (slash == std::string::npos)
+            {
+                break;
+            }
+            start = slash + 1;
+        }
+        cur->action = action;
+    }
+
+    void print_plan_tree(const PlanTreeNode& node, const std::string& prefix)
+    {
+        size_t idx = 0;
+        const size_t total = node.children.size();
+        for (const auto& [name, child] : node.children)
+        {
+            const bool is_last = (++idx == total);
+            const std::string connector = is_last ? "└── " : "├── ";
+            const std::string label = child.action.empty()
+                ? name
+                : common::string_format("%s [%s]", name.c_str(), child.action.c_str());
+            common::print_info(prefix + connector + label);
+            if (!child.children.empty())
+            {
+                print_plan_tree(child, prefix + (is_last ? "    " : "│   "));
+            }
+        }
+    }
+
+    void print_sync_plan_details(const sync_engine::ReconciliationPlan& plan)
+    {
+        PlanTreeNode root;
+        for (const auto& path : plan.to_create)
+        {
+            insert_plan_path(root, path, "create");
+        }
+        for (const auto& path : plan.to_update)
+        {
+            insert_plan_path(root, path, "update");
+        }
+        for (const auto& path : plan.to_delete)
+        {
+            insert_plan_path(root, path, "delete");
+        }
+        for (const auto& path : plan.to_keep)
+        {
+            insert_plan_path(root, path, "keep");
+        }
+        print_plan_tree(root, "");
+    }
+}
+
+void RevertCMD::reg(CLI::App *parent)
+{
+    auto revert_cmd = parent->add_subcommand("revert", "revert local directory to a server version");
+    revert_cmd->add_option("--account", account, "your account name")->required();
+    revert_cmd->add_option("--remote_dir", remote_dir, "the remote directory path/id")->required();
+    revert_cmd->add_option("--local_dir", local_dir, "the local directory path")->required();
+    revert_cmd->add_option("--version", target_version, "target server version (default: latest)")->default_val("latest");
+    revert_cmd->add_flag("--dry-run", dry_run, "compute plan without modifying local files");
+    revert_cmd->callback([this]() { callback(); });
+}
+
+void RevertCMD::callback()
+{
+    filesync::CONFIG cfg;
+    auto err = cfg.load();
+    if (err)
+    {
+        filesync::print_info(err.message());
+        return;
+    }
+
+    filesync::LocalFileSystemAdapter local_fs;
+    filesync::RemoteServerAdapter remote_server(cfg,account);
+    sync_engine::RevertCommand::Options opts{local_dir, remote_dir, target_version, dry_run};
+    sync_engine::RevertCommand cmd(local_fs, remote_server, opts);
+
+    auto result = cmd.execute();
+    common::print_info(common::string_format(
+        "Revert %s (version=%s): create=%zu, update=%zu, delete=%zu, keep=%zu",
+        result.applied ? "applied" : "dry-run",
+        result.resulting_version.c_str(),
+        result.plan.to_create.size(),
+        result.plan.to_update.size(),
+        result.plan.to_delete.size(),
+        result.plan.to_keep.size()));
+    print_sync_plan_details(result.plan);
+    exit_code = 0;
+}
+
+void SyncDirCMD::reg(CLI::App *parent)
+{
+    auto sync_dir_cmd = parent->add_subcommand("sync-dir", "sync local directory to server");
+    sync_dir_cmd->add_option("--account", account, "your account name")->required();
+    sync_dir_cmd->add_option("--remote_dir", remote_dir, "the remote directory path/id")->required();
+    sync_dir_cmd->add_option("--local_dir", local_dir, "the local directory path")->required();
+    sync_dir_cmd->add_option("--version", target_version, "target server version (default: latest)")->default_val("latest");
+    sync_dir_cmd->add_flag("--force,!--no-force", force, "force update server directory (default: true)");
+    sync_dir_cmd->add_flag("--dry-run", dry_run, "compute plan without modifying server");
+    sync_dir_cmd->callback([this]() { callback(); });
+}
+
+void SyncDirCMD::callback()
+{
+    filesync::CONFIG cfg;
+    auto err = cfg.load();
+    if (err)
+    {
+        filesync::print_info(err.message());
+        return;
+    }
+
+    filesync::LocalFileSystemAdapter local_fs;
+    filesync::RemoteServerAdapter remote_server(cfg,account);
+    sync_engine::SyncDirectoryCommand::Options opts{local_dir, remote_dir, force, dry_run, target_version};
+    sync_engine::SyncDirectoryCommand cmd(local_fs, remote_server, opts);
+
+    auto result = cmd.execute();
+    common::print_info(common::string_format(
+        "SyncDir %s (version=%s): create=%zu, update=%zu, delete=%zu, keep=%zu",
+        result.applied ? "applied" : "dry-run",
+        result.resulting_version.c_str(),
+        result.plan.to_create.size(),
+        result.plan.to_update.size(),
+        result.plan.to_delete.size(),
+        result.plan.to_keep.size()));
+    print_sync_plan_details(result.plan);
+    exit_code = 0;
 }

@@ -5,6 +5,10 @@
 #include <locale.h>
 #include "filesync/db_manager.h"
 #include <nlohmann/json.hpp>
+#include <curl/curl.h>
+#include <keychain/keychain.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
 #include <assert.h>
 #include <regex>
 #include <filesync/cfg.h>
@@ -83,10 +87,10 @@ void filesync::FileSync::on_file_uploaded(PATH full_path, std::string md5)
 	action->name = file_name(relative_path.c_str());
 	this->committer->add_action(PATH(relative_path), action);
 }
-std::string filesync::FileSync::get_server_files(std::string path, std::string commit_id, std::string max_commit_id, std::function<void(ServerFile &file)> callback)
+std::string filesync::FileSync::get_server_files(const filesync::CONFIG& cfg,const std::string& account, const std::string& path, const std::string& commit_id, const std::string &max_commit_id,const std::function<void(ServerFile &file)> callback)
 {
-	std::string url_path = common::string_format("/api/files?path=%s&commit_id=%s&max=%s", common::url_encode(this->relative_to_server_path(path).string().c_str()).c_str(), commit_id.c_str(), max_commit_id.c_str());
-	common::http_client c{this->cfg.server_ip.c_str(), common::string_format("%d", this->cfg.server_port).c_str(), url_path.c_str(), get_token(account)};
+	std::string url_path = common::string_format("/api/files?path=%s&commit_id=%s&max=%s", common::url_encode(path.c_str()).c_str(), commit_id.c_str(), max_commit_id.c_str());
+	common::http_client c{cfg.server_ip.c_str(), common::string_format("%d", cfg.server_port).c_str(), url_path.c_str(),filesync::FileSync::getToken(account,cfg.debug_mode)};
 	while (1)
 	{
 		c.GET();
@@ -117,7 +121,7 @@ std::string filesync::FileSync::get_server_files(std::string path, std::string c
 		callback(f);
 		if (f.is_directory)
 		{
-			auto error = this->get_server_files(f.path.c_str(), f.commit_id.c_str(), max_commit_id, callback);
+			auto error = get_server_files(cfg,account,f.path.c_str(), f.commit_id.c_str(), max_commit_id, callback);
 			if (!error.empty())
 			{
 				return error;
@@ -634,7 +638,7 @@ bool filesync::FileSync::monitor_path(PATH path)
 }
 common::error filesync::FileSync::download_file(std::string server_path, std::string commit_id, std::string save_path)
 {
-	std::string token = getToken(account, cfg.debug_mode);
+	std::string token = get_token(account);
 	std::unique_ptr<IWebAPI> api = std::make_unique<WebAPI>(cfg.server_ip, common::string_format("%d", cfg.server_port), token, "");
 	filesync::ServerFile sf;
 	int res = api->get_file(server_path, commit_id, sf);
@@ -1091,9 +1095,11 @@ void filesync::FileSync::print()
 
 filesync::FileSync::FileSync(char *server_location, CONFIG cfg)
 {
+	if(strcmp(server_location,"/"))
+	throw std::invalid_argument("invalid server_location");
 	this->cfg = cfg;
 	this->server_location = server_location;
-	this->logger = new Logger("filesync", filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO);
+	this->logger =getLogger();
 	this->db = new filesync::db_manager{this->logger};
 	this->committer = new ChangeCommitter(cfg.server_ip, cfg.server_port, *logger);
 	this->monitor = NULL;
@@ -1162,49 +1168,299 @@ char *filesync::FileSync::get_full_path(const char *path)
 	full_path[size] = '\0';
 	return full_path;
 }
-char *filesync::FileSync::get_relative_path(const char *server_path)
-{
-	if (strlen(this->server_location) == 1)
-	{
-		return common::strcpy(server_path);
-	}
-	auto r = server_path + strlen(this->server_location);
-	char *result = common::strcpy(r);
-	if (result[0] == '\0')
-	{
-		delete[] (result);
-		return common::strcpy("/");
-	}
-	else
-	{
-		return result;
-	}
-}
 std::filesystem::path filesync::FileSync::relative_to_server_path(std::string relative_path)
 {
 	return std::filesystem::path(this->server_location) / relative_path;
 }
-std::string filesync::FileSync::get_token(std::string account)
+namespace
 {
-#ifndef __APPLE__
-	auto token_file_path = (std::filesystem::path(filesync::datapath) / common::string_format("token-%s", account.c_str())).string();
-	auto cmd = common::string_format("filesync-go login --insecure --token_path \"%s\"", token_file_path.c_str());
-	if (this->cfg.debug_mode)
+	struct OAuthConfig
 	{
-		cmd = "development=true " + cmd;
-	}
-	system(cmd.c_str());
-	std::ifstream in(token_file_path);
-	std::string ss{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-	std::regex regex("accesstoken: (.+)");
-	std::smatch m;
-	if (std::regex_search(ss, m, regex))
-	{
-		return m[1].str();
-	}
-	return std::string();
+		std::string client_id     = "FILESYNC_MOBILE";
+		std::string auth_url      = "https://id.swish-cloud.com/oauth2/auth";
+		std::string token_url     = "https://id.swish-cloud.com/oauth2/token";
+		std::string redirect_uri  = "https://id.swish-cloud.com/.approvalnativeapp";
+		std::string scope         = "offline";
 
+		std::string keychain_pkg  = "com.swish-cloud.filesync";
+		std::string keychain_svc  = "oauth_refresh_token";
+		std::string keychain_user = "default_user";
+	};
+
+	std::string base64url_encode(const unsigned char* data, size_t len)
+	{
+		std::string b64(((len + 2) / 3) * 4, '\0');
+		int encoded_len = EVP_EncodeBlock(
+			reinterpret_cast<unsigned char*>(&b64[0]), data, static_cast<int>(len));
+		b64.resize(encoded_len);
+
+		std::replace(b64.begin(), b64.end(), '+', '-');
+		std::replace(b64.begin(), b64.end(), '/', '_');
+		b64.erase(std::remove(b64.begin(), b64.end(), '='), b64.end());
+		return b64;
+	}
+
+	std::pair<std::string, std::string> generate_pkce_pair()
+	{
+		unsigned char rand_bytes[32];
+		RAND_bytes(rand_bytes, sizeof(rand_bytes));
+		std::string code_verifier = base64url_encode(rand_bytes, sizeof(rand_bytes));
+
+		unsigned char hash[EVP_MAX_MD_SIZE];
+		unsigned int hash_len = 0;
+		EVP_Digest(code_verifier.data(), code_verifier.size(), hash, &hash_len, EVP_sha256(), nullptr);
+		std::string code_challenge = base64url_encode(hash, hash_len);
+
+		return {code_verifier, code_challenge};
+	}
+
+	bool save_refresh_token(const OAuthConfig& cfg, const std::string& token)
+	{
+		keychain::Error err;
+		keychain::setPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, token, err);
+		if (err)
+		{
+			std::cerr << "[Keychain] Failed to save token: " << err.message << "\n";
+			return false;
+		}
+		return true;
+	}
+
+	std::string load_refresh_token(const OAuthConfig& cfg)
+	{
+		keychain::Error err;
+		std::string token = keychain::getPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
+		if (err)
+		{
+			return "";
+		}
+		return token;
+	}
+
+	void delete_refresh_token(const OAuthConfig& cfg)
+	{
+		keychain::Error err;
+		keychain::deletePassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
+	}
+
+	size_t curl_write_cb(void* contents, size_t size, size_t nmemb, std::string* output)
+	{
+		output->append(static_cast<char*>(contents), size * nmemb);
+		return size * nmemb;
+	}
+
+	std::string url_encode(CURL* curl, const std::string& value)
+	{
+		char* escaped = curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size()));
+		if (!escaped) return "";
+		std::string result(escaped);
+		curl_free(escaped);
+		return result;
+	}
+
+	std::string http_post_form(const std::string& url, const std::string& post_fields)
+	{
+		CURL* curl = curl_easy_init();
+		std::string response;
+		if (!curl) return "";
+
+		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, post_fields.c_str());
+		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_cb);
+		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+
+		CURLcode res = curl_easy_perform(curl);
+		if (res != CURLE_OK)
+		{
+			std::cerr << "[HTTP] Request failed: " << curl_easy_strerror(res) << "\n";
+		}
+		curl_easy_cleanup(curl);
+		return response;
+	}
+
+	void open_browser(const std::string& url)
+	{
+#if defined(_WIN32)
+		std::string cmd = "start \"\" \"" + url + "\"";
+#elif defined(__APPLE__)
+		std::string cmd = "open \"" + url + "\"";
+#else
+		std::string cmd = "xdg-open \"" + url + "\"";
 #endif
+		std::system(cmd.c_str());
+	}
+
+	std::string prompt_user_for_code(const std::string& full_auth_url)
+	{
+		std::cout << "\nOpening your browser to sign in...\n"
+				  << "If it does not open automatically, copy and open this URL:\n\n"
+				  << full_auth_url << "\n\n";
+
+		open_browser(full_auth_url);
+
+		std::string code;
+		std::cout << "After signing in, paste the authorization code here and press Enter:\n> ";
+		std::getline(std::cin, code);
+
+		size_t first = code.find_first_not_of(" \t\r\n");
+		if (first == std::string::npos) return "";
+		size_t last = code.find_last_not_of(" \t\r\n");
+		return code.substr(first, last - first + 1);
+	}
+
+	bool process_token_response(const OAuthConfig& cfg, const std::string& raw_json, std::string& out_access_token)
+	{
+		try
+		{
+			json j = json::parse(raw_json);
+			if (j.contains("error"))
+			{
+				std::cerr << "[OAuth Error] " << j.value("error", "") << ": "
+						  << j.value("error_description", "") << "\n";
+				return false;
+			}
+
+			if (!j.contains("access_token"))
+			{
+				std::cerr << "[OAuth Error] Response missing access_token.\n";
+				return false;
+			}
+
+			out_access_token = j["access_token"].get<std::string>();
+
+			if (j.contains("refresh_token") && !j["refresh_token"].is_null())
+			{
+				save_refresh_token(cfg, j["refresh_token"].get<std::string>());
+			}
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			std::cerr << "[JSON Parse Error] " << e.what() << "\nRaw response: " << raw_json << "\n";
+			return false;
+		}
+	}
+
+	bool exchange_code_for_tokens(
+		const OAuthConfig& cfg,
+		const std::string& auth_code,
+		const std::string& code_verifier,
+		std::string& out_access_token)
+	{
+		CURL* curl = curl_easy_init();
+		if (!curl) return false;
+
+		std::string payload =
+			"grant_type=authorization_code"
+			"&client_id=" + url_encode(curl, cfg.client_id) +
+			"&code=" + url_encode(curl, auth_code) +
+			"&redirect_uri=" + url_encode(curl, cfg.redirect_uri) +
+			"&code_verifier=" + url_encode(curl, code_verifier);
+
+		curl_easy_cleanup(curl);
+
+		std::string response = http_post_form(cfg.token_url, payload);
+		return process_token_response(cfg, response, out_access_token);
+	}
+
+	bool refresh_tokens(
+		const OAuthConfig& cfg,
+		const std::string& refresh_token,
+		std::string& out_access_token)
+	{
+		CURL* curl = curl_easy_init();
+		if (!curl) return false;
+
+		std::string payload =
+			"grant_type=refresh_token"
+			"&client_id=" + url_encode(curl, cfg.client_id) +
+			"&refresh_token=" + url_encode(curl, refresh_token);
+
+		curl_easy_cleanup(curl);
+
+		std::string response = http_post_form(cfg.token_url, payload);
+		return process_token_response(cfg, response, out_access_token);
+	}
+
+	std::string get_valid_access_token(const OAuthConfig& cfg)
+	{
+		std::string access_token;
+
+		std::string saved_refresh = load_refresh_token(cfg);
+		if (!saved_refresh.empty())
+		{
+			std::cout << "Found saved session. Refreshing access token...\n";
+			if (refresh_tokens(cfg, saved_refresh, access_token))
+			{
+				return access_token;
+			}
+			std::cout << "Saved session expired or revoked. Starting fresh login...\n";
+			delete_refresh_token(cfg);
+		}
+
+		auto [code_verifier, code_challenge] = generate_pkce_pair();
+
+		unsigned char state_bytes[16];
+		RAND_bytes(state_bytes, sizeof(state_bytes));
+		std::string state = base64url_encode(state_bytes, sizeof(state_bytes));
+
+		CURL* curl = curl_easy_init();
+		std::string full_auth_url =
+			cfg.auth_url +
+			"?response_type=code"
+			"&client_id=" + url_encode(curl, cfg.client_id) +
+			"&redirect_uri=" + url_encode(curl, cfg.redirect_uri) +
+			"&scope=" + url_encode(curl, cfg.scope) +
+			"&state=" + url_encode(curl, state) +
+			"&code_challenge=" + url_encode(curl, code_challenge) +
+			"&code_challenge_method=S256";
+		curl_easy_cleanup(curl);
+
+		std::string auth_code = prompt_user_for_code(full_auth_url);
+		if (auth_code.empty())
+		{
+			std::cerr << "No authorization code entered.\n";
+			return "";
+		}
+
+		if (exchange_code_for_tokens(cfg, auth_code, code_verifier, access_token))
+		{
+			return access_token;
+		}
+
+		return "";
+	}
+} 
+
+std::string filesync::FileSync::getToken(const std::string& account, bool debugMode){
+	
+	curl_global_init(CURL_GLOBAL_DEFAULT);
+
+	OAuthConfig config;
+	if (debugMode)
+	{
+		config.auth_url     = "https://192.168.1.1:8010/oauth2/auth";
+		config.token_url    = "https://192.168.1.1:8010/oauth2/token";
+		config.redirect_uri = "https://192.168.1.1:11109/.approvalnativeapp";
+	}
+	else
+	{
+		config.auth_url     = "https://id.swish-cloud.com/oauth2/auth";
+		config.token_url    = "https://id.swish-cloud.com/oauth2/token";
+		config.redirect_uri = "https://id.swish-cloud.com/.approvalnativeapp";
+	}
+	if (account.empty())
+	{
+		throw std::invalid_argument("acount is empty");
+	}
+
+	std::string access_token = get_valid_access_token(config);
+	curl_global_cleanup();
+	return access_token;
+}
+std::string filesync::FileSync::get_token(const std::string& account)
+{
+	return getToken(account,this->cfg.debug_mode);
 }
 std::shared_ptr<FS_CLIENT> filesync::FileSync::get_FS_CLIENT(const std::string &serverIP, const int &serverPort)
 {

@@ -46,3 +46,32 @@ private:
     void callback();
     void shared_callback();
 };
+
+class RevertCMD : public CMDBase
+{
+public:
+    void reg(CLI::App *parent) override;
+
+private:
+    std::string account;
+    std::string remote_dir;
+    std::string local_dir;
+    std::string target_version = "latest";
+    bool dry_run = false;
+    void callback() override;
+};
+
+class SyncDirCMD : public CMDBase
+{
+public:
+    void reg(CLI::App *parent) override;
+
+private:
+    std::string account;
+    std::string remote_dir;
+    std::string local_dir;
+    std::string target_version = "latest";
+    bool force = true;
+    bool dry_run = false;
+    void callback() override;
+};

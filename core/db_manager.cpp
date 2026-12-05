@@ -14,8 +14,6 @@ filesync::db_manager::db_manager(ILogger *logger) : db_file_name{NULL}, db{NULL}
 filesync::db_manager::~db_manager()
 {
 	delete[] (this->db_file_name);
-	delete logger;
-	//  delete (this->db);free(): invalid pointer
 }
 int filesync::db_manager::sqlite_callback(void *result, int n, char **value, char **column)
 {

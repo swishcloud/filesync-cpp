@@ -5,6 +5,7 @@
 #include <fstream>
 #include <common.h>
 #include <filesync/internal.h>
+#include "internal.h"
 using json = nlohmann::json;
 namespace filesync
 {
@@ -12,7 +13,7 @@ namespace filesync
 #ifdef __linux__
 	const std::filesystem::path datapath = "/var/FILESYNC";
 #elifdef __APPLE__
-	const std::filesystem::path datapath = "";
+	const std::filesystem::path datapath = get_home_dir()/".FILESYNC";
 #else
 	const std::filesystem::path datapath = std::string(getenv("APPDATA")) + "/FILESYNC";
 #endif

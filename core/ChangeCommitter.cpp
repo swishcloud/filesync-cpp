@@ -15,17 +15,6 @@ filesync::ChangeCommitter::~ChangeCommitter()
 }
 int filesync::ChangeCommitter::add_action(PATH path, action_base *action)
 {
-	std::stringstream ss;
-	ss << *action;
-	logger.debug(common::string_format("add action-> %s", ss.str().c_str()).c_str());
-	const int MAX_ACTION_LIMIT = 50;
-
-	if (this->actionTreeRoot->Size() == MAX_ACTION_LIMIT)
-	{
-		std::cout << "reached max action limit, commit before adding more actions." << std::endl;
-		return 0;
-	}
-
 	// if it's a file, make sure that the parent directory will be created if it doesn't not exist
 	if (action->type == 1)
 	{
@@ -37,8 +26,21 @@ int filesync::ChangeCommitter::add_action(PATH path, action_base *action)
 			filesync::create_directory_action *pAction = new filesync::create_directory_action();
 			pAction->is_hidden = false;
 			pAction->path = common::strcpy(m.str().c_str());
-			add_action(PATH(m.str()), pAction);
+			if(!add_action(PATH(m.str()), pAction)){
+				return 0;
+			}
 		}
+	}
+
+	std::stringstream ss;
+	ss << *action;
+	logger.debug(common::string_format("add action-> %s", ss.str().c_str()).c_str());
+	const int MAX_ACTION_LIMIT = 50;
+
+	if (this->actionTreeRoot->Size() == MAX_ACTION_LIMIT)
+	{
+		std::cout << "reached max action limit, commit before adding more actions." << std::endl;
+		return 0;
 	}
 
 	this->actionTreeRoot->AddAction(path, action);

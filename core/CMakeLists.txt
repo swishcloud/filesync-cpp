@@ -36,8 +36,19 @@ find_package(Boost 1.75.0 REQUIRED COMPONENTS date_time locale thread)
 find_package(nlohmann_json 3.2.0 REQUIRED)
 find_package(Commotion 0.1.1 REQUIRED)
 find_package(bit7z64 REQUIRED)
+find_package(CURL REQUIRED)
 add_compile_definitions("WIN32_LEAN_AND_MEAN")
 # Add source to this project's executable.
+
+include(FetchContent)
+FetchContent_Declare(
+    keychain
+    GIT_REPOSITORY https://github.com/hrantzsch/keychain.git
+    GIT_TAG v1.3.0
+    EXCLUDE_FROM_ALL
+    PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_LIST_DIR}/patch_keychain.cmake"
+)
+FetchContent_MakeAvailable(keychain)
 
 add_library(7-zip INTERFACE IMPORTED)
 add_library(common::common ALIAS COMMON::COMMON)
@@ -46,6 +57,7 @@ if (MSVC)
     add_compile_options("$<$<C_COMPILER_ID:MSVC>:/utf-8>" "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
     set(CMAKE_EXE_LINKER_FLAGS "")
 endif()
+target_include_directories(${CORE_TARGET_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(${CORE_TARGET_NAME} PRIVATE COMMON::COMMON ThirdPartyLibrary::TCP Boost::headers Boost::boost Boost::date_time Boost::locale Boost::thread
 OpenSSL::SSL
 OpenSSL::Crypto
@@ -54,7 +66,9 @@ sqlite
 COMMOTION::core
 COMMOTION::server
 COMMOTION::client
-bit7z64::bit7z64)
+bit7z64::bit7z64
+keychain
+CURL::libcurl)
 if (UNIX AND NOT APPLE)
 target_link_libraries(${CORE_TARGET_NAME} PRIVATE -pthread -ldl -lstdc++fs)
 endif()
@@ -73,7 +87,7 @@ set(EXPORT_TARGET_NAME ${CORE_TARGET_NAME}Targets)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 # ---- Install the library + headers ----
-install(TARGETS ${CORE_TARGET_NAME}
+install(TARGETS ${CORE_TARGET_NAME} keychain
   EXPORT ${EXPORT_TARGET_NAME}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

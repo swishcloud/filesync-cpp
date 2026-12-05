@@ -6,6 +6,11 @@
 #include <commotion/core/core.h>
 #include <nlohmann/json.hpp>
 #include "file_repository.h"
+#include <cstdlib>
+#include <filesystem>
+#include <pwd.h>
+#include <unistd.h>
+#include <vector>
 #ifdef __linux__
 #define linux_os true
 #else
@@ -142,5 +147,24 @@ namespace filesync
 
         return save_path;
     }
+    inline std::filesystem::path get_home_dir() {
+        long bufsize = sysconf(_SC_GETPW_R_SIZE_MAX);
+        if (bufsize == -1) bufsize = 16384;
+
+        std::vector<char> buf(bufsize);
+        struct passwd pwd{};
+        struct passwd* result = nullptr;
+
+        if (getpwuid_r(getuid(), &pwd, buf.data(), buf.size(), &result) == 0 && result && result->pw_dir) {
+            return std::filesystem::path(result->pw_dir);
+        }
+
+        return {};
+    }
+    inline ILogger* getLogger(){
+        static Logger logger("filesync", filesync::verbose ? Logger::LogLevel::DEBUG : Logger::LogLevel::INFO);
+        return &logger;
+    }
+
 } // namespace filesync
 #endif

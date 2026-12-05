@@ -228,7 +228,6 @@ private:
 	void corret_path_sepatator(char *path);
 	void to_relative_path(char *path);
 	char *get_full_path(const char *path);
-	char *get_relative_path(const char *server_path);
 	std::string get_relative_path_by_fulllpath(const char *path);
 	std::filesystem::path relative_to_server_path(std::string relative_path);
 	std::mutex _local_file_changes_mutex;
@@ -255,7 +254,7 @@ public:
 	common::error download_file(std::string server_path, std::string commit_id, std::string save_path);
 	common::error download_file2(std::string server_path, std::string commit_id, std::string save_path);
 	std::vector<File> get_server_files(std::string path, std::string commit_id, std::string max_commit_id, bool *ok);
-	std::string get_server_files(std::string path, std::string commit_id, std::string max_commit_id, std::function<void(ServerFile &file)> callback);
+	static std::string get_server_files(const filesync::CONFIG& cfg,const std::string& account, const std::string& path, const std::string& commit_id, const std::string &max_commit_id,const std::function<void(ServerFile &file)> callback);
 	bool get_all_server_files(int times);
 	std::vector<filesync::File> files;
 	std::unordered_map<const char *, int, hasher, keyeq> files_map;
@@ -274,7 +273,8 @@ public:
 	filesync::tcp_client *get_tcp_client();
 	void destroy_tcp_client();
 	bool monitor_path(PATH path);
-	std::string get_token(std::string account);
+	static std::string getToken(const std::string& account,bool debugMode);
+	std::string get_token(const std::string& account);
 	std::shared_ptr<FS_CLIENT> get_FS_CLIENT(const std::string &serverIP, const int &serverPort);
 };
 inline int FS_CLIENT::Upload(std::shared_ptr<std::istream> fs, const filesync::ServerFile &sf, const char *md5, size_t size, std::string _token)
@@ -607,6 +607,22 @@ public:
 	virtual nlohmann::json load() = 0; // empty json {} if none / parse fail
 	virtual void clear() = 0;
 };
+inline std::string joinVersion(const std::string &commit_id, const std::string &max_id)
+{
+	if (commit_id.empty() || max_id.empty())
+		throw std::invalid_argument("invalid commit id");
+	return commit_id + max_id;
+}
+inline void splitVersion(const std::string &str, std::string &commit_id, std::string &max_id)
+{
+	int offset=str.find('_');
+	if(offset==std::string::npos){
+		commit_id=str;
+		return;
+	}
+	commit_id = str.substr(0,offset);
+	max_id = str.substr(offset+1);
+}
 inline std::string getServerId()
 {
 	std::string targetId = "4669345BC5A04D88B700FC8B252368EB";
@@ -617,28 +633,5 @@ inline std::string getServerId()
 		targetId.data()[i] = 0;
 	}
 	return std::string(id, 16);
-}
-inline std::string getToken(const std::string account, const bool debugMode)
-{
-#ifndef __APPLE__
-	const std::string token_file_path = (std::filesystem::path(filesync::datapath) / common::string_format("token-%s", account.c_str())).string();
-	auto cmd = common::string_format("filesync-go login --insecure --token_path \"%s\"", token_file_path.c_str());
-	if (debugMode)
-	{
-		cmd = "development=true " + cmd;
-	}
-	system(cmd.c_str());
-	std::ifstream in(token_file_path);
-	std::string ss{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-	std::regex regex("accesstoken: (.+)");
-	std::smatch m;
-	if (std::regex_search(ss, m, regex))
-	{
-		return m[1].str();
-	}
-	return std::string();
-#else
-	return std::string();
-#endif
 }
 #endif
