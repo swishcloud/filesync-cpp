@@ -1,4 +1,4 @@
-﻿# CMakeList.txt : Top-level CMake project file, do global configuration
+# CMakeList.txt : Top-level CMake project file, do global configuration
 # and include sub-projects here.
 #
 cmake_minimum_required (VERSION 3.8)
@@ -11,6 +11,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 #set(CMAKE_PREFIX_PATH "/opt/openssl")
 #set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
+
+find_package(Boost REQUIRED)
+
 # Include sub-projects.
 add_subdirectory("sqlite")
 add_subdirectory ("core")
@@ -21,7 +24,7 @@ endif()
 
 # Header-only sync_engine library
 add_library(sync_engine INTERFACE)
-target_include_directories(sync_engine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(sync_engine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include ${Boost_INCLUDE_DIRS})
 target_compile_features(sync_engine INTERFACE cxx_std_17)
 
 if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
