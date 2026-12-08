@@ -1,11 +1,7 @@
-cmake_minimum_required (VERSION 3.8)
+﻿cmake_minimum_required (VERSION 3.8)
 set(FILESYNC_TARGET_NAME filesync)
-find_package(OpenSSL REQUIRED)
-find_package(COMMON REQUIRED)
-find_package(bit7z64 REQUIRED)
-find_package(notorious 0.2.0 REQUIRED)
 add_executable(${FILESYNC_TARGET_NAME} filesync.cpp)
-target_link_libraries(${FILESYNC_TARGET_NAME} PRIVATE filesync-core notorious)
+target_link_libraries(${FILESYNC_TARGET_NAME} PRIVATE filesync-core)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
 set_target_properties(${FILESYNC_TARGET_NAME} PROPERTIES BUILD_RPATH "\$ORIGIN/dependencies" )

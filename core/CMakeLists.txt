@@ -37,6 +37,7 @@ find_package(nlohmann_json 3.2.0 REQUIRED)
 find_package(Commotion 0.1.1 REQUIRED)
 find_package(bit7z64 REQUIRED)
 find_package(CURL REQUIRED)
+find_package(notorious 0.2.0 REQUIRED)
 add_compile_definitions("WIN32_LEAN_AND_MEAN")
 # Add source to this project's executable.
 
