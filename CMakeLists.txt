@@ -20,6 +20,7 @@ else()
 set(DEPENDENCY_SUFFIX  macosx-x86_64)
 endif()
 set(Boost_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/Boost-1.90.0")
+set(boost_headers_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_headers-1.90.0")
 endif()
 
 find_package(Boost REQUIRED)
