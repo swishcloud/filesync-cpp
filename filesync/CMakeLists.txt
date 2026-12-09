@@ -6,3 +6,5 @@ target_link_libraries(${FILESYNC_TARGET_NAME} PRIVATE filesync-core)
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
 set_target_properties(${FILESYNC_TARGET_NAME} PROPERTIES BUILD_RPATH "\$ORIGIN/dependencies" )
 endif()
+
+install(TARGETS ${FILESYNC_TARGET_NAME})
