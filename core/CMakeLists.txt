@@ -1,50 +1,9 @@
-# CMakeList.txt : CMake project for filesync, include source and define
-# project specific logic here.
+# core/CMakeLists.txt : filesync-core library target
+# Inherits policies, CMAKE_PREFIX_PATH, CMAKE_FIND_ROOT_PATH, OpenSSL, and Boost from top-level.
 #
-cmake_minimum_required(VERSION 3.8)
 set(CORE_TARGET_NAME filesync-core)
 
-# Restrict dependency lookups strictly to CMAKE_INSTALL_PREFIX
-list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}")
-list(PREPEND CMAKE_FIND_ROOT_PATH "${CMAKE_INSTALL_PREFIX}")
-
-# OpenSSL (strictly inside CMAKE_INSTALL_PREFIX; fail instead of falling back to system libs)
-set(OPENSSL_ROOT_DIR "${CMAKE_INSTALL_PREFIX}")
-find_path(OPENSSL_INCLUDE_DIR
-    NAMES openssl/ssl.h
-    PATHS "${CMAKE_INSTALL_PREFIX}/include"
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
-find_library(OPENSSL_CRYPTO_LIBRARY
-    NAMES crypto libcrypto
-    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
-find_library(OPENSSL_SSL_LIBRARY
-    NAMES ssl libssl
-    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
-if (NOT OPENSSL_INCLUDE_DIR OR NOT OPENSSL_CRYPTO_LIBRARY OR NOT OPENSSL_SSL_LIBRARY)
-    message(FATAL_ERROR
-        "OpenSSL not found in CMAKE_INSTALL_PREFIX (${CMAKE_INSTALL_PREFIX}).\n"
-        "  OPENSSL_INCLUDE_DIR=${OPENSSL_INCLUDE_DIR}\n"
-        "  OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}\n"
-        "  OPENSSL_SSL_LIBRARY=${OPENSSL_SSL_LIBRARY}"
-    )
-endif ()
-find_package(OpenSSL REQUIRED)
-
 # Config-mode packages (strictly inside CMAKE_INSTALL_PREFIX)
-find_package(Boost 1.75.0 REQUIRED CONFIG
-    COMPONENTS date_time locale thread
-    PATHS "${CMAKE_INSTALL_PREFIX}"
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
 find_package(nlohmann_json 3.2.0 REQUIRED CONFIG
     PATHS "${CMAKE_INSTALL_PREFIX}"
     NO_DEFAULT_PATH
@@ -85,7 +44,6 @@ find_package(CURL REQUIRED CONFIG
 find_package(Iconv REQUIRED)
 
 add_compile_definitions("WIN32_LEAN_AND_MEAN")
-# Add source to this project's executable.
 
 if (NOT CMAKE_SYSTEM_NAME MATCHES "iOS")
     include(FetchContent)

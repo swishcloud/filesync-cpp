@@ -3,6 +3,9 @@
 #
 cmake_minimum_required(VERSION 3.8)
 project(filesync_solution VERSION 1.0.0)
+if (POLICY CMP0144)
+    cmake_policy(SET CMP0144 NEW)
+endif ()
 if (POLICY CMP0167)
     cmake_policy(SET CMP0167 NEW)
 endif ()
@@ -11,12 +14,50 @@ add_compile_options(-D__USE_W32_SOCKETS -D_WIN32_WINNT=0x0601)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Restrict dependency lookups strictly to CMAKE_INSTALL_PREFIX
+# Restrict dependency lookups strictly to CMAKE_INSTALL_PREFIX (inherited by all subdirectories)
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_INSTALL_PREFIX}")
 list(PREPEND CMAKE_FIND_ROOT_PATH "${CMAKE_INSTALL_PREFIX}")
 
-# Boost (Config mode, strictly inside CMAKE_INSTALL_PREFIX)
-find_package(Boost REQUIRED CONFIG
+# OpenSSL (strictly inside CMAKE_INSTALL_PREFIX; fail instead of falling back to system libs)
+unset(OPENSSL_INCLUDE_DIR)
+unset(OPENSSL_CRYPTO_LIBRARY)
+unset(OPENSSL_SSL_LIBRARY)
+unset(OPENSSL_INCLUDE_DIR CACHE)
+unset(OPENSSL_CRYPTO_LIBRARY CACHE)
+unset(OPENSSL_SSL_LIBRARY CACHE)
+
+set(OPENSSL_ROOT_DIR "${CMAKE_INSTALL_PREFIX}")
+find_path(OPENSSL_INCLUDE_DIR
+    NAMES openssl/ssl.h
+    PATHS "${CMAKE_INSTALL_PREFIX}/include"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_library(OPENSSL_CRYPTO_LIBRARY
+    NAMES crypto libcrypto
+    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+find_library(OPENSSL_SSL_LIBRARY
+    NAMES ssl libssl
+    PATHS "${CMAKE_INSTALL_PREFIX}/lib" "${CMAKE_INSTALL_PREFIX}/lib64"
+    NO_DEFAULT_PATH
+    NO_CMAKE_FIND_ROOT_PATH
+)
+if (NOT OPENSSL_INCLUDE_DIR OR NOT OPENSSL_CRYPTO_LIBRARY OR NOT OPENSSL_SSL_LIBRARY)
+    message(FATAL_ERROR
+        "OpenSSL not found in CMAKE_INSTALL_PREFIX (${CMAKE_INSTALL_PREFIX}).\n"
+        "  OPENSSL_INCLUDE_DIR=${OPENSSL_INCLUDE_DIR}\n"
+        "  OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}\n"
+        "  OPENSSL_SSL_LIBRARY=${OPENSSL_SSL_LIBRARY}"
+    )
+endif ()
+find_package(OpenSSL REQUIRED)
+
+# Boost (Config mode, strictly inside CMAKE_INSTALL_PREFIX; covers top-level and subdirectories)
+find_package(Boost 1.75.0 REQUIRED CONFIG
+    COMPONENTS date_time locale thread
     PATHS "${CMAKE_INSTALL_PREFIX}"
     NO_DEFAULT_PATH
     NO_CMAKE_FIND_ROOT_PATH
