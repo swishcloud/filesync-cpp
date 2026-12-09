@@ -8,7 +8,7 @@ if(${CMAKE_SYSTEM_NAME} MATCHES "iOS")
 set(TCP_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/TCP")
 set(COMMON_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/COMMON")
 set(Commotion_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/COMMOTION")
-set(bit7z64_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/bit7z64")
+set(bit7z_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/bit7z")
 message(STATUS TCP_DIR::::${TCP_DIR})
 set(DEPENDENCY_SUFFIX iphoneos-arm64)
 else()
@@ -35,7 +35,7 @@ find_package(OpenSSL REQUIRED)
 find_package(Boost 1.75.0 REQUIRED COMPONENTS date_time locale thread)
 find_package(nlohmann_json 3.2.0 REQUIRED)
 find_package(Commotion 0.1.1 REQUIRED)
-find_package(bit7z64 REQUIRED)
+find_package(bit7z REQUIRED)
 find_package(CURL REQUIRED)
 find_package(notorious 0.2.0 REQUIRED)
 add_compile_definitions("WIN32_LEAN_AND_MEAN")
@@ -67,7 +67,7 @@ sqlite
 COMMOTION::core
 COMMOTION::server
 COMMOTION::client
-bit7z64::bit7z64
+bit7z::bit7z
 keychain
 CURL::libcurl)
 if (UNIX AND NOT APPLE)
