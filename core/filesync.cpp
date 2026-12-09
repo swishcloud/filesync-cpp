@@ -5,8 +5,13 @@
 #include <locale.h>
 #include "filesync/db_manager.h"
 #include <nlohmann/json.hpp>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if !defined(__APPLE__) || !TARGET_OS_IPHONE
 #include <curl/curl.h>
 #include <keychain/keychain.h>
+#endif
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <assert.h>
@@ -1171,6 +1176,7 @@ std::filesystem::path filesync::FileSync::relative_to_server_path(std::string re
 {
 	return std::filesystem::path(this->server_location) / relative_path;
 }
+#if !defined(__APPLE__) || !TARGET_OS_IPHONE
 namespace
 {
 	struct OAuthConfig
@@ -1515,10 +1521,15 @@ namespace
 
 		return "";
 	}
-} 
+}
+#endif
 
 std::string filesync::FileSync::getToken(const std::string& account, bool debugMode){
-	
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	(void)account;
+	(void)debugMode;
+	return "";
+#else
 	curl_global_init(CURL_GLOBAL_DEFAULT);
 
 	OAuthConfig config;
@@ -1542,6 +1553,7 @@ std::string filesync::FileSync::getToken(const std::string& account, bool debugM
 	std::string access_token = get_valid_access_token(config);
 	curl_global_cleanup();
 	return access_token;
+#endif
 }
 std::string filesync::FileSync::get_token(const std::string& account)
 {

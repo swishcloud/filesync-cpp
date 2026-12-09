@@ -8,8 +8,11 @@ if(${CMAKE_SYSTEM_NAME} MATCHES "iOS")
 set(TCP_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/TCP")
 set(COMMON_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/COMMON")
 set(Commotion_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/COMMOTION")
+set(notorious_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/notorious")
 set(bit7z_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/bit7z")
 set(nlohmann_json_DIR "$ENV{INSTALL_PREFIX}/share/cmake/nlohmann_json")
+set(OPENSSL_ROOT_DIR $ENV{INSTALL_PREFIX})
+set(CURL_DIR "$ENV{INSTALL_PREFIX}/lib/cmake/CURL")
 message(STATUS TCP_DIR::::${TCP_DIR})
 set(DEPENDENCY_SUFFIX iphoneos-arm64)
 else()
@@ -25,7 +28,6 @@ set(boost_chrono_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_chro
 set(boost_container_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_container-1.90.0")
 set(boost_exception_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_exception-1.90.0")
 set(boost_thread_DIR "$ENV{BOOST_ROOT}/${DEPENDENCY_SUFFIX}/lib/cmake/boost_thread-1.90.0")
-set(OPENSSL_ROOT_DIR $ENV{OPENSSL_DIR}/${DEPENDENCY_SUFFIX})
 set(OPENSSL_CRYPTO_LIBRARY ${OPENSSL_ROOT_DIR}/lib/libcrypto.a)
 set(OPENSSL_SSL_LIBRARY ${OPENSSL_ROOT_DIR}/lib/libssl.a)
 set(OPENSSL_INCLUDE_DIR ${OPENSSL_ROOT_DIR}/include)
@@ -42,6 +44,7 @@ find_package(notorious 0.2.0 REQUIRED)
 add_compile_definitions("WIN32_LEAN_AND_MEAN")
 # Add source to this project's executable.
 
+if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
 include(FetchContent)
 FetchContent_Declare(
     keychain
@@ -51,6 +54,7 @@ FetchContent_Declare(
     PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_LIST_DIR}/patch_keychain.cmake"
 )
 FetchContent_MakeAvailable(keychain)
+endif()
 
 add_library(7-zip INTERFACE IMPORTED)
 add_library(common::common ALIAS COMMON::COMMON)
@@ -68,9 +72,10 @@ sqlite
 COMMOTION::core
 COMMOTION::server
 COMMOTION::client
-bit7z::bit7z
-keychain
-CURL::libcurl)
+bit7z::bit7z)
+if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
+target_link_libraries(${CORE_TARGET_NAME} PRIVATE keychain CURL::libcurl)
+endif()
 if (UNIX AND NOT APPLE)
 target_link_libraries(${CORE_TARGET_NAME} PRIVATE -pthread -ldl -lstdc++fs)
 endif()
@@ -89,6 +94,7 @@ set(EXPORT_TARGET_NAME ${CORE_TARGET_NAME}Targets)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 # ---- Install the library + headers ----
+if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "iOS")
 install(TARGETS ${CORE_TARGET_NAME} keychain
   EXPORT ${EXPORT_TARGET_NAME}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -96,6 +102,15 @@ install(TARGETS ${CORE_TARGET_NAME} keychain
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
+else()
+install(TARGETS ${CORE_TARGET_NAME}
+  EXPORT ${EXPORT_TARGET_NAME}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+endif()
 install(TARGETS sqlite
   EXPORT ${EXPORT_TARGET_NAME}
 )
