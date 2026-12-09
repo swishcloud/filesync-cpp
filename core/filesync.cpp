@@ -1112,7 +1112,6 @@ filesync::FileSync::~FileSync()
 	delete[] (this->server_location);
 	delete (this->monitor);
 	delete this->_tcp_client;
-	delete this->logger;
 	delete this->db;
 
 	this->committer = NULL;
@@ -1214,33 +1213,119 @@ namespace
 		return {code_verifier, code_challenge};
 	}
 
+	class ITokenStorage
+	{
+	public:
+		virtual ~ITokenStorage() = default;
+		virtual bool save(const OAuthConfig& cfg, const std::string& token) = 0;
+		virtual std::string load(const OAuthConfig& cfg) = 0;
+		virtual void remove(const OAuthConfig& cfg) = 0;
+	};
+
+	class KeychainTokenStorage final : public ITokenStorage
+	{
+	public:
+		bool save(const OAuthConfig& cfg, const std::string& token) override
+		{
+			keychain::Error err;
+			keychain::setPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, token, err);
+			if (err)
+			{
+				std::cerr << "[Keychain] Failed to save token: " << err.message << "\n";
+				return false;
+			}
+			return true;
+		}
+
+		std::string load(const OAuthConfig& cfg) override
+		{
+			keychain::Error err;
+			std::string token = keychain::getPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
+			if (err)
+			{
+				return "";
+			}
+			return token;
+		}
+
+		void remove(const OAuthConfig& cfg) override
+		{
+			keychain::Error err;
+			keychain::deletePassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
+		}
+	};
+
+	class FileTokenStorage final : public ITokenStorage
+	{
+	public:
+		bool save(const OAuthConfig& cfg, const std::string& token) override
+		{
+			const auto path = token_file_path(cfg);
+			std::error_code ec;
+			if (path.has_parent_path())
+			{
+				std::filesystem::create_directories(path.parent_path(), ec);
+			}
+			std::ofstream out(path, std::ios::trunc);
+			if (!out)
+			{
+				std::cerr << "[FileTokenStorage] Failed to save token to: " << path << "\n";
+				return false;
+			}
+			out << token;
+			return static_cast<bool>(out);
+		}
+
+		std::string load(const OAuthConfig& cfg) override
+		{
+			const auto path = token_file_path(cfg);
+			std::ifstream in(path);
+			if (!in)
+			{
+				return "";
+			}
+			std::string token{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+			return token;
+		}
+
+		void remove(const OAuthConfig& cfg) override
+		{
+			std::error_code ec;
+			std::filesystem::remove(token_file_path(cfg), ec);
+		}
+
+	private:
+		static std::filesystem::path token_file_path(const OAuthConfig& cfg)
+		{
+			return std::filesystem::path(filesync::datapath) / ("refresh_token-" + cfg.keychain_user);
+		}
+	};
+
+	ITokenStorage& get_token_storage()
+	{
+		static KeychainTokenStorage keychain_storage;
+		static FileTokenStorage file_storage;
+		const char* server_env = std::getenv("SERVER");
+		if (server_env != nullptr && std::string(server_env) == "1")
+		{
+			return file_storage;
+		}
+		return keychain_storage;
+	}
+
 	bool save_refresh_token(const OAuthConfig& cfg, const std::string& token)
 	{
-		keychain::Error err;
-		keychain::setPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, token, err);
-		if (err)
-		{
-			std::cerr << "[Keychain] Failed to save token: " << err.message << "\n";
-			return false;
-		}
-		return true;
+		return get_token_storage().save(cfg, token);
 	}
 
 	std::string load_refresh_token(const OAuthConfig& cfg)
 	{
-		keychain::Error err;
-		std::string token = keychain::getPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
-		if (err)
-		{
-			return "";
-		}
-		return token;
+		return get_token_storage().load(cfg);
 	}
 
 	void delete_refresh_token(const OAuthConfig& cfg)
 	{
-		keychain::Error err;
-		keychain::deletePassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
+		get_token_storage().remove(cfg);
 	}
 
 	size_t curl_write_cb(void* contents, size_t size, size_t nmemb, std::string* output)
