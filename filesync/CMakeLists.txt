@@ -8,3 +8,13 @@ set_target_properties(${FILESYNC_TARGET_NAME} PROPERTIES BUILD_RPATH "\$ORIGIN/d
 endif()
 
 install(TARGETS ${FILESYNC_TARGET_NAME})
+
+if(APPLE)
+  set_target_properties(${FILESYNC_TARGET_NAME} PROPERTIES
+    INSTALL_RPATH "@executable_path/../lib"
+  )
+elseif(UNIX)
+  set_target_properties(${FILESYNC_TARGET_NAME} PROPERTIES
+    INSTALL_RPATH "\$ORIGIN/../lib"
+  )
+endif()
