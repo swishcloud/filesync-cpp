@@ -1041,6 +1041,8 @@ common::error filesync::FileSync::check_sync_path()
 	this->monitor = new common::monitor::linux_monitor();
 #elif _WIN32
 	this->monitor = new common::monitor::win_monitor(this->conf.sync_path.string());
+#elif defined(__APPLE__) && !TARGET_OS_IPHONE
+	this->monitor = new common::monitor::darwin_monitor();
 #else
 #warning "Monitor not supported on this platform"
 #endif

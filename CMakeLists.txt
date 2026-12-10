@@ -2,6 +2,9 @@
 # and include sub-projects here.
 #
 cmake_minimum_required(VERSION 3.8)
+if(APPLE AND NOT CMAKE_OSX_SYSROOT)
+  set(CMAKE_OSX_SYSROOT "macosx" CACHE STRING "" FORCE)
+endif()
 project(filesync_solution VERSION 1.0.0)
 if (POLICY CMP0144)
     cmake_policy(SET CMP0144 NEW)
