@@ -1042,12 +1042,22 @@ void filesync::FileSync::save_change(json change, const char *commit_id)
 		break;
 	case 3: // move
 	case 4: // rename
-		this->db->move(source_path.c_str(), path.c_str(), commit_id);
-		// need call add_file in case the source_path is not recorded
-		this->db->add_file(path.c_str(), md5.c_str(), commit_id);
+		if (this->monitor_path(path))
+		{
+			this->db->move(source_path.c_str(), path.c_str(), commit_id);
+			// need call add_file in case the source_path is not recorded
+			this->db->add_file(path.c_str(), md5.c_str(), commit_id);
+		}
+		else
+		{
+			this->db->delete_file(source_path.c_str());
+		}
 		break;
 	case 5: // copy
-		this->db->copy(source_path.c_str(), path.c_str(), commit_id);
+		if (this->monitor_path(path))
+		{
+			this->db->copy(source_path.c_str(), path.c_str(), commit_id);
+		}
 		break;
 	default:
 		EXCEPTION("unknown change type.");
