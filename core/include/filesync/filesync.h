@@ -273,7 +273,8 @@ public:
 	filesync::tcp_client *get_tcp_client();
 	void destroy_tcp_client();
 	bool monitor_path(PATH path);
-	static std::string getToken(const std::string& account,bool debugMode);
+	bool non_interactive = false;
+	static std::string getToken(const std::string& account,bool debugMode,bool interactive = true);
 	std::string get_token(const std::string& account);
 	std::shared_ptr<FS_CLIENT> get_FS_CLIENT(const std::string &serverIP, const int &serverPort);
 };

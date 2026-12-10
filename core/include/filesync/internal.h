@@ -38,7 +38,7 @@ namespace filesync
         std::string str;
 
     public:
-        std::string string();
+        std::string string()const;
         size_t size();
         PATH() {};
         PATH(std::string str, bool trimEnd = false);

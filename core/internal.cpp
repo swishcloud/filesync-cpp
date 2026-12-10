@@ -45,7 +45,7 @@ namespace filesync
         std::regex regex{"\\\\"};
         this->str = std::regex_replace(this->str, regex, "/");
     }
-    std::string PATH::string()
+    std::string PATH::string()const
     {
         return this->str;
     }

@@ -14,6 +14,7 @@
 #endif
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <unordered_set>
 #include <assert.h>
 #include <regex>
 #include <filesync/cfg.h>
@@ -624,6 +625,31 @@ void filesync::FileSync::destroy_tcp_client()
 };
 bool filesync::FileSync::monitor_path(PATH path)
 {
+	static const std::unordered_set<std::string> ignored_extensions = {
+		".tmp", ".swp", ".part", ".crdownload", ".bak"
+	};
+	static const std::unordered_set<std::string> ignored_filenames = {
+		".ds_store", "thumbs.db"
+	};
+	std::filesystem::path fs_path(path.string());
+	if (!std::filesystem::is_directory(fs_path))
+	{
+		std::string fname = fs_path.filename().string();
+		std::transform(fname.begin(), fname.end(), fname.begin(), [](unsigned char ch) { return std::tolower(ch); });
+		if (ignored_filenames.count(fname) > 0)
+		{
+			return false;
+		}
+		if (fs_path.has_extension())
+		{
+			std::string ext = fs_path.extension().string();
+			std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return std::tolower(ch); });
+			if (ignored_extensions.count(ext) > 0)
+			{
+				return false;
+			}
+		}
+	}
 	for (auto v : this->conf.monitor_paths)
 	{
 		if (path.string().find(v.string(), 0) == 0)
@@ -956,23 +982,39 @@ bool filesync::FileSync::get_all_server_files(int times)
 		return false;
 	}
 	this->need_sync_server = true;
-	if (this->conf.commit_id.empty())
-	{
-		this->db->add_file("/", NULL, this->conf.first_commit_id.c_str());
-		bool ok = false;
-		auto files = this->get_server_files("/", "", this->conf.max_commit_id.c_str(), &ok);
-		this->conf.commit_id = this->conf.max_commit_id;
-		this->conf.save();
-		if (!ok)
-		{
-			return get_all_server_files(times--);
-		}
-		return ok;
-	}
-	else
+	if (!this->conf.commit_id.empty())
 	{
 		return true;
 	}
+	bool all_ok = true;
+	for (const auto& mp : this->conf.monitor_paths)
+	{
+		const std::string dir_path = mp.string();
+		bool ok = false;
+		auto it = this->conf.monitor_path_commit_ids.find(dir_path);
+		if (it == this->conf.monitor_path_commit_ids.end() || it->second.empty())
+		{
+			filesync::print_info("Error: commit_id is missing for monitor_path: " + dir_path);
+			return false;
+		}
+		const std::string& dir_commit_id = it->second;
+		auto files = this->get_server_files(dir_path, dir_commit_id.c_str(), this->conf.max_commit_id.c_str(), &ok);
+		std::cout << "get_server_files(" << dir_path << ") returned:" << ok << std::endl;
+		if (!ok)
+		{
+			all_ok = false;
+		}
+	}
+	if (!all_ok)
+	{
+		return get_all_server_files(times - 1);
+	}
+	if (this->conf.commit_id.empty())
+	{
+		this->conf.commit_id = this->conf.max_commit_id;
+		this->conf.save();
+	}
+	return true;
 }
 void filesync::FileSync::save_change(json change, const char *commit_id)
 {
@@ -1235,6 +1277,11 @@ namespace
 	public:
 		bool save(const OAuthConfig& cfg, const std::string& token) override
 		{
+			const std::string key = make_key(cfg);
+			if (has_cached_ && cached_key_ == key && cached_token_ == token)
+			{
+				return true;
+			}
 			keychain::Error err;
 			keychain::setPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, token, err);
 			if (err)
@@ -1242,25 +1289,52 @@ namespace
 				std::cerr << "[Keychain] Failed to save token: " << err.message << "\n";
 				return false;
 			}
+			cached_key_ = key;
+			cached_token_ = token;
+			has_cached_ = true;
 			return true;
 		}
 
 		std::string load(const OAuthConfig& cfg) override
 		{
+			const std::string key = make_key(cfg);
+			if (has_cached_ && cached_key_ == key)
+			{
+				return cached_token_;
+			}
 			keychain::Error err;
 			std::string token = keychain::getPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
 			if (err)
 			{
 				return "";
 			}
+			cached_key_ = key;
+			cached_token_ = token;
+			has_cached_ = true;
 			return token;
 		}
 
 		void remove(const OAuthConfig& cfg) override
 		{
+			if (has_cached_ && cached_key_ == make_key(cfg))
+			{
+				has_cached_ = false;
+				cached_token_.clear();
+				cached_key_.clear();
+			}
 			keychain::Error err;
 			keychain::deletePassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
 		}
+
+	private:
+		static std::string make_key(const OAuthConfig& cfg)
+		{
+			return cfg.keychain_pkg + '\0' + cfg.keychain_svc + '\0' + cfg.keychain_user;
+		}
+
+		bool has_cached_ = false;
+		std::string cached_key_;
+		std::string cached_token_;
 	};
 
 	class FileTokenStorage final : public ITokenStorage
@@ -1475,20 +1549,25 @@ namespace
 		return process_token_response(cfg, response, out_access_token);
 	}
 
-	std::string get_valid_access_token(const OAuthConfig& cfg)
+	std::string get_valid_access_token(const OAuthConfig& cfg, bool interactive = true)
 	{
 		std::string access_token;
 
 		std::string saved_refresh = load_refresh_token(cfg);
 		if (!saved_refresh.empty())
 		{
-			std::cout << "Found saved session. Refreshing access token...\n";
 			if (refresh_tokens(cfg, saved_refresh, access_token))
 			{
 				return access_token;
 			}
-			std::cout << "Saved session expired or revoked. Starting fresh login...\n";
+			std::cout << "Saved session expired or revoked.\n";
 			delete_refresh_token(cfg);
+		}
+
+		if (!interactive)
+		{
+			std::cerr << "No valid saved session. Please run 'login' first.\n";
+			return "";
 		}
 
 		auto [code_verifier, code_challenge] = generate_pkce_pair();
@@ -1526,7 +1605,7 @@ namespace
 }
 #endif
 
-std::string filesync::FileSync::getToken(const std::string& account, bool debugMode){
+std::string filesync::FileSync::getToken(const std::string& account, bool debugMode, bool interactive){
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	(void)account;
 	(void)debugMode;
@@ -1552,14 +1631,14 @@ std::string filesync::FileSync::getToken(const std::string& account, bool debugM
 		throw std::invalid_argument("acount is empty");
 	}
 
-	std::string access_token = get_valid_access_token(config);
+	std::string access_token = get_valid_access_token(config, interactive);
 	curl_global_cleanup();
 	return access_token;
 #endif
 }
 std::string filesync::FileSync::get_token(const std::string& account)
 {
-	return getToken(account,this->cfg.debug_mode);
+	return getToken(account,this->cfg.debug_mode,!this->non_interactive);
 }
 std::shared_ptr<FS_CLIENT> filesync::FileSync::get_FS_CLIENT(const std::string &serverIP, const int &serverPort)
 {

@@ -5,6 +5,7 @@
 #include <fstream>
 #include <common.h>
 #include <filesync/internal.h>
+#include <set>
 #include "internal.h"
 using json = nlohmann::json;
 namespace filesync
@@ -47,6 +48,7 @@ namespace filesync
 		std::string partition_cfg_path;
 		PATH sync_path;
 		std::vector<PATH> monitor_paths;
+		std::map<std::string, std::string> monitor_path_commit_ids;
 		static PartitionConf create(bool debug_mode, std::string partition_id, bool reuse);
 		void save();
 		void deleteFile();

@@ -95,7 +95,6 @@ filesync::PartitionConf filesync::PartitionConf::create(bool debug_mode, std::st
 		EXCEPTION(err);
 	}
 	conf.load();
-	conf.monitor_paths.push_back(std::string("/"));
 	return conf;
 }
 void filesync::PartitionConf::load()
@@ -115,6 +114,16 @@ void filesync::PartitionConf::load()
 			this->monitor_paths.push_back(m[0].str());
 			monitor_paths = m.suffix();
 		}
+		if (j.contains("monitor_path_commit_ids") && j["monitor_path_commit_ids"].is_object())
+		{
+			for (auto it = j["monitor_path_commit_ids"].begin(); it != j["monitor_path_commit_ids"].end(); ++it)
+			{
+				if (it.value().is_string())
+				{
+					this->monitor_path_commit_ids[it.key()] = it.value().get<std::string>();
+				}
+			}
+		}
 	}
 }
 
@@ -130,6 +139,7 @@ void filesync::PartitionConf::save()
 	}
 	monitor_paths = monitor_paths.substr(0, monitor_paths.size() - 1);
 	j["monitor_paths"] = monitor_paths;
+	j["monitor_path_commit_ids"] = this->monitor_path_commit_ids;
 	std::ofstream out(this->partition_cfg_path);
 	if (out.bad())
 	{

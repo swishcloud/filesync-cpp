@@ -27,6 +27,7 @@ public:
 private:
     std::string account;
     std::string syncPath;
+    std::vector<std::string> monitorPaths;
     void callback();
     void addRunCmd(CLI::App *parent);
     void addConfigureCmd(CLI::App *parent);
