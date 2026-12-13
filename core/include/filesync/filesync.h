@@ -117,6 +117,7 @@ public:
 		client.heartbeat();
 		return 1;
 	}
+	int closed(){return client.closed();}
 	int Upload(std::shared_ptr<std::istream> fs, const filesync::ServerFile &sf, const char *md5, size_t size, std::string _token);
 	int DownloadFile(std::string server_path, std::string commit_id, std::string save_path, std::string token, FileReceiver::ReceiveCallback receiveCB)
 	{

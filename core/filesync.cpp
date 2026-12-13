@@ -1042,21 +1042,16 @@ void filesync::FileSync::save_change(json change, const char *commit_id)
 		break;
 	case 3: // move
 	case 4: // rename
+		this->db->delete_file(source_path.c_str());
 		if (this->monitor_path(path))
 		{
-			this->db->move(source_path.c_str(), path.c_str(), commit_id);
-			// need call add_file in case the source_path is not recorded
 			this->db->add_file(path.c_str(), md5.c_str(), commit_id);
-		}
-		else
-		{
-			this->db->delete_file(source_path.c_str());
 		}
 		break;
 	case 5: // copy
 		if (this->monitor_path(path))
 		{
-			this->db->copy(source_path.c_str(), path.c_str(), commit_id);
+			this->db->add_file(path.c_str(), md5.c_str(), commit_id);
 		}
 		break;
 	default:
@@ -1287,11 +1282,6 @@ namespace
 	public:
 		bool save(const OAuthConfig& cfg, const std::string& token) override
 		{
-			const std::string key = make_key(cfg);
-			if (has_cached_ && cached_key_ == key && cached_token_ == token)
-			{
-				return true;
-			}
 			keychain::Error err;
 			keychain::setPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, token, err);
 			if (err)
@@ -1299,52 +1289,25 @@ namespace
 				std::cerr << "[Keychain] Failed to save token: " << err.message << "\n";
 				return false;
 			}
-			cached_key_ = key;
-			cached_token_ = token;
-			has_cached_ = true;
 			return true;
 		}
 
 		std::string load(const OAuthConfig& cfg) override
 		{
-			const std::string key = make_key(cfg);
-			if (has_cached_ && cached_key_ == key)
-			{
-				return cached_token_;
-			}
 			keychain::Error err;
 			std::string token = keychain::getPassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
 			if (err)
 			{
 				return "";
 			}
-			cached_key_ = key;
-			cached_token_ = token;
-			has_cached_ = true;
 			return token;
 		}
 
 		void remove(const OAuthConfig& cfg) override
 		{
-			if (has_cached_ && cached_key_ == make_key(cfg))
-			{
-				has_cached_ = false;
-				cached_token_.clear();
-				cached_key_.clear();
-			}
 			keychain::Error err;
 			keychain::deletePassword(cfg.keychain_pkg, cfg.keychain_svc, cfg.keychain_user, err);
 		}
-
-	private:
-		static std::string make_key(const OAuthConfig& cfg)
-		{
-			return cfg.keychain_pkg + '\0' + cfg.keychain_svc + '\0' + cfg.keychain_user;
-		}
-
-		bool has_cached_ = false;
-		std::string cached_key_;
-		std::string cached_token_;
 	};
 
 	class FileTokenStorage final : public ITokenStorage
@@ -1485,14 +1448,20 @@ namespace
 		return code.substr(first, last - first + 1);
 	}
 
-	bool process_token_response(const OAuthConfig& cfg, const std::string& raw_json, std::string& out_access_token)
+	bool process_token_response(const OAuthConfig& cfg, const std::string& raw_json, std::string& out_access_token, bool* out_invalid_grant = nullptr)
 	{
+		if (out_invalid_grant) *out_invalid_grant = false;
 		try
 		{
 			json j = json::parse(raw_json);
 			if (j.contains("error"))
 			{
-				std::cerr << "[OAuth Error] " << j.value("error", "") << ": "
+				const std::string err = j.value("error", "");
+				if (out_invalid_grant && err == "invalid_grant")
+				{
+					*out_invalid_grant = true;
+				}
+				std::cerr << "[OAuth Error] " << err << ": "
 						  << j.value("error_description", "") << "\n";
 				return false;
 			}
@@ -1543,8 +1512,10 @@ namespace
 	bool refresh_tokens(
 		const OAuthConfig& cfg,
 		const std::string& refresh_token,
-		std::string& out_access_token)
+		std::string& out_access_token,
+		bool* out_invalid_grant = nullptr)
 	{
+		if (out_invalid_grant) *out_invalid_grant = false;
 		CURL* curl = curl_easy_init();
 		if (!curl) return false;
 
@@ -1556,7 +1527,8 @@ namespace
 		curl_easy_cleanup(curl);
 
 		std::string response = http_post_form(cfg.token_url, payload);
-		return process_token_response(cfg, response, out_access_token);
+		if (response.empty()) return false;
+		return process_token_response(cfg, response, out_access_token, out_invalid_grant);
 	}
 
 	std::string get_valid_access_token(const OAuthConfig& cfg, bool interactive = true)
@@ -1566,17 +1538,22 @@ namespace
 		std::string saved_refresh = load_refresh_token(cfg);
 		if (!saved_refresh.empty())
 		{
-			if (refresh_tokens(cfg, saved_refresh, access_token))
+			bool invalid_grant = false;
+			if (refresh_tokens(cfg, saved_refresh, access_token, &invalid_grant))
 			{
 				return access_token;
 			}
-			std::cout << "Saved session expired or revoked.\n";
-			delete_refresh_token(cfg);
+			if (invalid_grant)
+			{
+				std::cout << "Saved session expired or revoked.\n";
+				delete_refresh_token(cfg);
+			}
 		}
 
 		if (!interactive)
 		{
 			std::cerr << "No valid saved session. Please run 'login' first.\n";
+			std::this_thread::sleep_for(std::chrono::seconds(10));
 			return "";
 		}
 
@@ -1652,7 +1629,7 @@ std::string filesync::FileSync::get_token(const std::string& account)
 }
 std::shared_ptr<FS_CLIENT> filesync::FileSync::get_FS_CLIENT(const std::string &serverIP, const int &serverPort)
 {
-	if (fs_client)
+	if (fs_client&&!fs_client->closed())
 	{
 		return fs_client;
 	}
