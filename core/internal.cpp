@@ -39,7 +39,7 @@ namespace filesync
         if (('\\' == c || '/' == c) && str.size() > 1)
         {
             if (!trimEnd)
-                throw "PATH except '/' can not end with \\ or /.";
+                throw std::runtime_error("PATH except '/' can not end with \\ or /");
             this->str = this->str.substr(0, str.size() - 1);
         }
         std::regex regex{"\\\\"};
@@ -53,4 +53,14 @@ namespace filesync
     {
         return this->str.size();
     }
+
+        PATH PATH::operator /(const char*s){
+            return string()+"/"+PATH(s).string();
+        }
+        PATH PATH::operator / (const std::filesystem::path& p){
+            return *this/p.string().c_str();
+        }
+        PATH::operator std::filesystem::path(){
+            return string();
+        }
 } // namespace filesync

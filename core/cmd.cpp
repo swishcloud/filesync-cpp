@@ -2,6 +2,8 @@
 #include "filesync/CLI11.hpp"
 #include "filesync/cmd.h"
 #include "cmd/DirectoryCommandsAdapter.hpp"
+#include <exception>
+#include <limits>
 int exit_code = -1;
 void begin_export(filesync::PATH path, std::string commit_id, std::string max_commit_id, filesync::PATH destination_folder, std::string account)
 {
@@ -91,17 +93,10 @@ void begin_export(filesync::PATH path, std::string commit_id, std::string max_co
         return;
     }
 }
-void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt)
+void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt, bool dry_run)
 {
-    opt.trash_dir = opt.trash_dir.string() + "/trash";
-    std::error_code ec;
-    std::filesystem::create_directory(opt.trash_dir.string(), ec);
-    if (ec)
-    {
-        common::print_info(common::string_format("%s:%s", opt.trash_dir.string().c_str(), ec.message().c_str()));
-        exit(1);
-    }
-    common::print_info(common::string_format("begin cleaning all unused files in current server:%s", opt.server_id.c_str()));
+    opt.trash_dir = opt.trash_dir / "trash";
+    common::print_info(common::string_format("begin cleaning all unused files in current server:%s%s", opt.server_id.c_str(), dry_run ? " (DRY RUN)" : ""));
 
     filesync::CONFIG cfg;
     auto err = cfg.load();
@@ -110,44 +105,261 @@ void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt)
         filesync::print_info(err.message());
         return;
     }
-    filesync::FileSync *filesync = new filesync::FileSync{common::strcpy("/"), cfg};
+
     std::string url_path = common::string_format("/api/server-file/tobedeleted?id=%s", opt.server_id.c_str());
-    common::http_client c{filesync->cfg.server_ip, common::string_format("%d", filesync->cfg.server_port), url_path.c_str(), ""};
+    common::http_client c{cfg.server_ip, common::string_format("%d", cfg.server_port), url_path.c_str(), ""};
     c.GET();
     if (c.error)
     {
         common::print_info(c.error.message());
         exit(1);
     }
-    auto j = json::parse(c.resp_text);
-    if (!j["error"].is_null())
+
+    json j;
+    try
     {
-        common::print_info(common::string_format("failed to parse the json literal string:%s", j["error"].get<std::string>().c_str()));
+        j = json::parse(c.resp_text);
+    }
+    catch (const std::exception &e)
+    {
+        common::print_info(common::string_format("failed to parse server response: %s", e.what()));
         exit(1);
     }
-    auto data = j["data"];
-    std::vector<filesync::server_file> server_files{};
-    for (auto item : data)
+
+    if (!j.is_object())
     {
-        filesync::PATH path = opt.files_path.string() + "/" + item["path"].get<std::string>();
+        common::print_info("invalid server response: expected a JSON object");
+        exit(1);
+    }
+    if (j.contains("error") && !j["error"].is_null())
+    {
+        common::print_info(common::string_format("server returned an error: %s", j["error"].dump().c_str()));
+        exit(1);
+    }
+    if (!j.contains("data") || !j["data"].is_array())
+    {
+        common::print_info("invalid server response: data must be an array");
+        exit(1);
+    }
+
+    std::error_code ec;
+    auto files_root = std::filesystem::weakly_canonical(opt.files_path, ec);
+    if (ec)
+    {
+        common::print_info(common::string_format("invalid files_path '%s': %s", opt.files_path.string().c_str(), ec.message().c_str()));
+        exit(1);
+    }
+
+    auto is_within = [](const std::filesystem::path &root, const std::filesystem::path &candidate)
+    {
+        auto root_it = root.begin();
+        auto candidate_it = candidate.begin();
+        for (; root_it != root.end(); ++root_it, ++candidate_it)
+        {
+            if (candidate_it == candidate.end() || *root_it != *candidate_it)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // Statistics for all server cleanup candidates and the subset present locally.
+    size_t total_server_file_count = 0;
+    size_t total_server_bytes = 0;
+    size_t local_existing_file_count = 0;
+    size_t local_existing_server_bytes = 0;
+    size_t local_actual_bytes = 0;
+    size_t local_missing_file_count = 0;
+    size_t local_missing_server_bytes = 0;
+
+    auto add_bytes = [](size_t &total, size_t bytes) -> bool
+    {
+        if (bytes > std::numeric_limits<size_t>::max() - total)
+        {
+            return false;
+        }
+        total += bytes;
+        return true;
+    };
+
+    std::vector<filesync::server_file> server_files{};
+    for (const auto &item : j["data"])
+    {
+        if (!item.is_object() || !item.contains("path") || !item["path"].is_string() ||
+            !item.contains("id") || !item["id"].is_string() ||
+            !item.contains("uploaded_size"))
+        {
+            common::print_info("invalid server response: each data item must contain string path/id and integer uploaded_size fields");
+            exit(1);
+        }
+
+        size_t file_size = std::stoul(item["uploaded_size"].get<std::string>());
+        if (!add_bytes(total_server_bytes, file_size))
+        {
+            common::print_info("server file sizes overflow size_t");
+            exit(1);
+        }
+        ++total_server_file_count;
+
+        std::string server_path = item["path"].get<std::string>();
+        // The server may return paths with a leading slash; treat them as relative to files_path.
+        while (!server_path.empty() && (server_path.front() == '/' || server_path.front() == '\\'))
+        {
+            server_path.erase(server_path.begin());
+        }
+
+        std::filesystem::path relative_path(server_path);
+        if (relative_path.empty() || relative_path.has_root_path())
+        {
+            common::print_info(common::string_format("invalid server path: %s", server_path.c_str()));
+            exit(1);
+        }
+        for (const auto &part : relative_path)
+        {
+            if (part == "..")
+            {
+                common::print_info(common::string_format("server path escapes files_path: %s", server_path.c_str()));
+                exit(1);
+            }
+        }
+
+        auto path = (files_root / relative_path).lexically_normal();
+        auto canonical_path = std::filesystem::weakly_canonical(path, ec);
+        if (ec || !is_within(files_root, canonical_path))
+        {
+            common::print_info(common::string_format("server path is outside files_path: %s", server_path.c_str()));
+            exit(1);
+        }
+
+        // Count a local file only when the resolved path is a regular file.
+        ec.clear();
+        bool local_file_exists = std::filesystem::is_regular_file(path, ec);
+        if (ec)
+        {
+            common::print_info(common::string_format("failed to inspect local path '%s': %s", path.string().c_str(), ec.message().c_str()));
+            exit(1);
+        }
+
+        if (local_file_exists)
+        {
+            ++local_existing_file_count;
+            if (!add_bytes(local_existing_server_bytes, file_size))
+            {
+                common::print_info("locally existing server file sizes overflow size_t");
+                exit(1);
+            }
+
+            ec.clear();
+            size_t actual_local_size = static_cast<size_t>(std::filesystem::file_size(path, ec));
+            if (ec)
+            {
+                common::print_info(common::string_format("failed to get local file size '%s': %s", path.string().c_str(), ec.message().c_str()));
+                exit(1);
+            }
+            if (!add_bytes(local_actual_bytes, actual_local_size))
+            {
+                common::print_info("actual local file sizes overflow size_t");
+                exit(1);
+            }
+        }
+        else
+        {
+            ++local_missing_file_count;
+            if (!add_bytes(local_missing_server_bytes, file_size))
+            {
+                common::print_info("locally missing server file sizes overflow size_t");
+                exit(1);
+            }
+        }
+
         filesync::server_file server_file{};
-        server_file.local_path = path;
+        server_file.local_path = filesync::PATH(path.string());
         server_file.server_file_id = item["id"].get<std::string>();
         server_files.push_back(server_file);
-        common::print_info(common::string_format("path:%s id:%s", path.string().c_str(), server_file.server_file_id.c_str()));
     }
+
+    const double local_file_count_percent = total_server_file_count == 0
+        ? 0.0
+        : 100.0 * static_cast<double>(local_existing_file_count) / static_cast<double>(total_server_file_count);
+    const double local_size_percent = total_server_bytes == 0
+        ? 0.0
+        : 100.0 * static_cast<double>(local_existing_server_bytes) / static_cast<double>(total_server_bytes);
+
+    common::print_info("Cleanup statistics:");
+    common::print_info(common::string_format(
+        "  All server files: %zu files, %zu bytes (%.2f MiB)",
+        total_server_file_count, total_server_bytes,
+        static_cast<double>(total_server_bytes) / (1024.0 * 1024.0)));
+    common::print_info(common::string_format(
+        "  Existing locally: %zu files (%.1f%%), server size %zu bytes (%.1f%%), actual local size %zu bytes (%.2f MiB)",
+        local_existing_file_count, local_file_count_percent,
+        local_existing_server_bytes, local_size_percent, local_actual_bytes,
+        static_cast<double>(local_actual_bytes) / (1024.0 * 1024.0)));
+    common::print_info(common::string_format(
+        "  Missing locally: %zu files, server size %zu bytes (%.2f MiB)",
+        local_missing_file_count, local_missing_server_bytes,
+        static_cast<double>(local_missing_server_bytes) / (1024.0 * 1024.0)));
+
+    if (dry_run)
+    {
+        common::print_info(common::string_format("DRY RUN: %zu server file(s) would be cleaned; no cleanup files will be moved and no server records will be reset.", server_files.size()));
+        for (const auto &file : server_files)
+        {
+            auto relative_path = std::filesystem::path(file.local_path.string()).lexically_relative(files_root);
+            auto tmp_path = opt.trash_dir / relative_path;
+            ec.clear();
+            bool is_file = std::filesystem::is_regular_file(file.local_path.string(), ec);
+            if (ec)
+            {
+                common::print_info(common::string_format("DRY RUN: cannot inspect '%s': %s", file.local_path.string().c_str(), ec.message().c_str()));
+            }
+            else if (is_file)
+            {
+                ec.clear();
+                if (std::filesystem::exists(tmp_path, ec))
+                {
+                    common::print_info(common::string_format("DRY RUN: would stop because trash destination already exists: '%s'", tmp_path.string().c_str()));
+                }
+                else if (ec)
+                {
+                    common::print_info(common::string_format("DRY RUN: cannot inspect trash destination '%s': %s", tmp_path.string().c_str(), ec.message().c_str()));
+                }
+                else
+                {
+                    common::print_info(common::string_format("DRY RUN: would move '%s' to '%s' and reset server record id:%s", file.local_path.string().c_str(), tmp_path.string().c_str(), file.server_file_id.c_str()));
+                }
+            }
+            else
+            {
+                common::print_info(common::string_format("DRY RUN: local file is missing or not a regular file: '%s'; actual run will ask whether to reset server record id:%s", file.local_path.string().c_str(), file.server_file_id.c_str()));
+            }
+        }
+        common::print_info("Dry run finished. No cleanup actions were performed.");
+        return;
+    }
+
     for (auto &file : server_files)
     {
-        std::error_code ec;
-        std::string tmp_path = opt.trash_dir.string() + "/" + common::get_file_name(file.local_path.string());
+        auto relative_path = std::filesystem::path(file.local_path.string()).lexically_relative(files_root);
+        auto trash_path = opt.trash_dir / relative_path;
+        std::string tmp_path = trash_path.string();
+        bool moved = false;
 
-        if (!std::filesystem::is_regular_file(file.local_path.string()))
+        ec.clear();
+        bool is_file = std::filesystem::is_regular_file(file.local_path.string(), ec);
+        if (ec)
         {
-            common::print_info(common::string_format("ERROR:not found the following path or the path isn't a file:%s", file.local_path.string().c_str()));
-            char input[1];
-            printf("Do you want to abort procedure or ignore the above error?[Y/N]");
-            scanf("%s", &input);
-            if (input[0] != 'Y' && input[0] != 'y')
+            common::print_info(common::string_format("failed to inspect '%s': %s", file.local_path.string().c_str(), ec.message().c_str()));
+            exit(1);
+        }
+
+        if (!is_file)
+        {
+            common::print_info(common::string_format("ERROR: not found or not a regular file: %s", file.local_path.string().c_str()));
+            std::string input;
+            printf("Ignore this missing local file and reset its server record? [Y/N] ");
+            if (!(std::cin >> input) || input.empty() || (input[0] != 'Y' && input[0] != 'y'))
             {
                 common::print_info("Aborted");
                 exit(1);
@@ -155,15 +367,49 @@ void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt)
         }
         else
         {
+            ec.clear();
+            if (std::filesystem::exists(trash_path, ec))
+            {
+                common::print_info(common::string_format("trash destination already exists; refusing to overwrite: %s", tmp_path.c_str()));
+                exit(1);
+            }
+            if (ec)
+            {
+                common::print_info(common::string_format("failed to check trash destination '%s': %s", tmp_path.c_str(), ec.message().c_str()));
+                exit(1);
+            }
+
+            
+
+            std::filesystem::create_directories(static_cast<std::filesystem::path>(trash_path).parent_path(), ec);
+            if (ec)
+            {
+                common::print_info(common::string_format("failed to create trash directory '%s': %s", static_cast<std::filesystem::path>(trash_path).parent_path().string().c_str(), ec.message().c_str()));
+                exit(1);
+            }
+
+            // movebycmd throws an exception if the move fails.
             common::movebycmd(file.local_path.string(), tmp_path);
-            common::print_info(common::string_format("removed file '%s'", file.local_path.string().c_str()));
+            moved = true;
+            common::print_info(common::string_format("moved file '%s' to trash '%s'", file.local_path.string().c_str(), tmp_path.c_str()));
         }
+
         http::UrlValues values;
         values.add("id", file.server_file_id.c_str());
         c.POST("/api/reset-server-file", values.str, "");
         if (c.error)
         {
-            common::movebycmd(tmp_path, file.local_path.string());
+            if (moved)
+            {
+                ec.clear();
+                if (std::filesystem::exists(file.local_path.string(), ec) || ec)
+                {
+                    common::print_info(common::string_format("could not safely restore '%s'; original path already exists or cannot be checked. File remains in trash: %s", file.local_path.string().c_str(), tmp_path.c_str()));
+                    exit(1);
+                }
+                // movebycmd throws an exception if restoration fails.
+                common::movebycmd(tmp_path, file.local_path.string());
+            }
             common::print_info(c.error.message());
             exit(1);
         }
@@ -383,11 +629,13 @@ void CMD_SERVER_CLEAN(CLI::App *parent)
     auto server_cmd = parent->add_subcommand("server", "server command");
     auto clean_cmd = server_cmd->add_subcommand("clean", "clean all server files which not used");
     auto opt = std::shared_ptr<filesync::CMD_SERVER_CLEAN_OPTION>{new filesync::CMD_SERVER_CLEAN_OPTION};
+    auto dry_run = std::make_shared<bool>(false);
     clean_cmd->add_option("--server_id", opt->server_id, "server id")->required();
     clean_cmd->add_option("--files_path", opt->files_path, "the path of files repo")->required();
     clean_cmd->add_option("--trash_dir", opt->trash_dir, "the path to save deleted files temporarily")->required();
-    clean_cmd->callback([opt]()
-                        { begin_server_clean(*opt); });
+    clean_cmd->add_flag("--dry-run", *dry_run, "show cleanup plan without moving files or changing server records");
+    clean_cmd->callback([opt, dry_run]()
+                        { begin_server_clean(*opt, *dry_run); });
 }
 void CMD_UPLOAD(CLI::App *parent)
 {

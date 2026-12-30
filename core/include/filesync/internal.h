@@ -42,6 +42,9 @@ namespace filesync
         size_t size();
         PATH() {};
         PATH(std::string str, bool trimEnd = false);
+        PATH operator /(const char*);
+        PATH operator / (const std::filesystem::path& p);
+        operator std::filesystem::path();
     };
     inline const char *DIRECTORY_MD5 = R"(00000000000000000000000000000000)";
     std::string get_parent_dir(const char *filename);
