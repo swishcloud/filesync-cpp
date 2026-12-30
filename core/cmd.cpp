@@ -240,8 +240,28 @@ void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt, bool dry_run)
         {
             ec.clear();
             local_file_exists = false;
+
+            //check uppercase filename
+            std::string upperCaseP=path.string();
+            size_t i=upperCaseP.find_last_of("/");
+            if(i==std::string::npos){
+                throw std::runtime_error("can't find / in filepath");
+            }
+            std::transform(upperCaseP.begin()+i+1,upperCaseP.end(),upperCaseP.begin()+i+1,[](char c){
+                return std::toupper(static_cast<unsigned char>(c));
+            });
+            local_file_exists = std::filesystem::is_regular_file(upperCaseP, ec);
+            if (ec == std::errc::no_such_file_or_directory)
+            {
+            ec.clear();
+            local_file_exists = false;
+            }
+            if(local_file_exists){
+                path=upperCaseP;
+            }
+
         }
-        else if (ec)
+        if (ec)
         {
             common::print_info(ec.message());
             exit(1);
