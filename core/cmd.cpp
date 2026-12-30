@@ -235,9 +235,15 @@ void begin_server_clean(filesync::CMD_SERVER_CLEAN_OPTION opt, bool dry_run)
         // Count a local file only when the resolved path is a regular file.
         ec.clear();
         bool local_file_exists = std::filesystem::is_regular_file(path, ec);
-        if (ec)
+
+        if (ec == std::errc::no_such_file_or_directory)
         {
-            common::print_info(common::string_format("failed to inspect local path '%s': %s", path.string().c_str(), ec.message().c_str()));
+            ec.clear();
+            local_file_exists = false;
+        }
+        else if (ec)
+        {
+            common::print_info(ec.message());
             exit(1);
         }
 
