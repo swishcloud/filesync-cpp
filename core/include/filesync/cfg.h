@@ -11,9 +11,7 @@ using json = nlohmann::json;
 namespace filesync
 {
 	const int GET_SERVER_FILES_RETRY_MAX_TIMES = 10;
-#ifdef __linux__
-	const std::filesystem::path datapath = "/var/FILESYNC";
-#elifdef __APPLE__
+#if defined(__linux__) || defined(__APPLE__)
 	const std::filesystem::path datapath = get_home_dir()/".FILESYNC";
 #else
 	const std::filesystem::path datapath = std::string(getenv("APPDATA")) + "/FILESYNC";

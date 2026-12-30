@@ -30,7 +30,10 @@ common::error filesync::CONFIG::load()
 	if (in.is_open())
 	{
 		std::string json_str;
-		in >> json_str;
+		if (!(in >> json_str) || json_str.empty())
+		{
+			return common::error(common::string_format("Config file is empty or unreadable: %s", path().c_str()));
+		}
 		in.close();
 		json j = json::parse(json_str);
 		this->server_ip = j["server_ip"].is_null() ? std::string{} : j["server_ip"].get<std::string>();
@@ -42,9 +45,9 @@ common::error filesync::CONFIG::load()
 		this->server_ip = "192.168.1.1";
 		this->server_port = 2002;
 		this->server_tcp_port = 2003;
+		save();
 	}
 
-	save();
 	return NULL;
 }
 void filesync::CONFIG::save()
@@ -65,12 +68,16 @@ void filesync::CONFIG::save()
 		filesync::EXCEPTION(common::string_format("can not open file %s", this->path().c_str()));
 	}
 	out << json_str;
-	if (out.bad())
+	out.flush();
+	if (!out)
 	{
 		filesync::EXCEPTION(common::string_format("failed to write file %s", this->path().c_str()));
 	}
-	out.flush();
 	out.close();
+	if (!out)
+	{
+		filesync::EXCEPTION(common::string_format("failed to close file %s", this->path().c_str()));
+	}
 	filesync::print_debug(common::string_format("saved config:%s", this->path().c_str()));
 }
 std::string filesync::CONFIG::path()
